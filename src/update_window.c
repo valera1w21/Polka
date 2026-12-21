@@ -4,6 +4,7 @@
 #include "update_window.h"
 #include "version.h"
 #include "vga_font.h"
+#include "smooth.h"
 
 /* ================= Общее: состояние, тексты, кнопки ================= */
 
@@ -83,6 +84,10 @@ static HFONT make(int size, int weight, const wchar_t *face, DWORD quality)
 
 static void fill(HDC dc, RECT r, COLORREF c, int radius)
 {
+    if (radius) {                                    /* скругления — гладкие (основной вид) */
+        smooth_round_rect(dc, &r, c, radius);
+        return;
+    }
     HBRUSH b = CreateSolidBrush(c);
     HGDIOBJ ob = SelectObject(dc, b), op = SelectObject(dc, GetStockObject(NULL_PEN));
     if (radius)
@@ -144,10 +149,16 @@ static void main_paint(HDC dc)
     RECT all = { 0, 0, px(M_W), px(M_H) };
     fill(dc, all, M_BG, 0);
 
+    /* Кружок со значком: стрелка вниз, галочка или крестик — нарисованы гладко, не буквой. */
     RECT dot = { px(24), px(24), px(24 + 44), px(24 + 44) };
-    fill(dc, dot, w.state == S_FAILED ? M_BAD : w.state == S_DONE ? M_GOOD : M_ACCENT, px(44));
-    text(dc, title, RGB(255, 255, 255), w.state == S_DONE ? L"✓" : w.state == S_FAILED ? L"!" : L"↓", dot,
-         DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    smooth_ellipse(dc, &dot, w.state == S_FAILED ? M_BAD : w.state == S_DONE ? M_GOOD : M_ACCENT);
+    float stroke = (float)px(3);
+    if (w.state == S_DONE)
+        smooth_check(dc, &dot, RGB(255, 255, 255), stroke);
+    else if (w.state == S_FAILED)
+        smooth_cross(dc, &dot, RGB(255, 255, 255), stroke);
+    else
+        smooth_arrow_down(dc, &dot, RGB(255, 255, 255), stroke);
 
     RECT t = { px(84), px(22), px(M_W - 24), px(50) };
     text(dc, title, M_TEXT, title_text(), t, DT_LEFT | DT_SINGLELINE | DT_VCENTER);

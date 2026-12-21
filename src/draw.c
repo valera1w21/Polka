@@ -2,6 +2,7 @@
 #include <commctrl.h>
 #include "view.h"
 #include "picture.h"
+#include "smooth.h"
 
 int px(const View *v, int value) { return MulDiv(value, v->dpi, 96); }
 
@@ -32,15 +33,10 @@ void fill_rect(HDC dc, const RECT *r, COLORREF color)
     DeleteObject(brush);
 }
 
+/* Скруглённые плашки основного вида — со сглаженными краями (GDI+), без «лесенки». */
 void fill_round(HDC dc, const RECT *r, COLORREF color, int radius)
 {
-    HBRUSH brush = CreateSolidBrush(color);
-    HGDIOBJ old_brush = SelectObject(dc, brush);
-    HGDIOBJ old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
-    RoundRect(dc, r->left, r->top, r->right + 1, r->bottom + 1, radius, radius);
-    SelectObject(dc, old_pen);
-    SelectObject(dc, old_brush);
-    DeleteObject(brush);
+    smooth_round_rect(dc, r, color, radius);
 }
 
 void frame_rect(HDC dc, const RECT *r, COLORREF color, int width)
@@ -63,15 +59,56 @@ void text_out(HDC dc, HFONT font, COLORREF color, const wchar_t *text, RECT *r, 
     DrawTextW(dc, text, -1, r, flags | DT_NOPREFIX);
 }
 
+/* Чёткий значок программы нужного размера: берём самый крупный (256 точек) из
+   системного списка и уменьшаем хорошим фильтром. Готовые запоминаем.
+   NULL — у программы нет крупного значка, тогда рисуем обычный. */
+#define BIG_ICONS_MAX 512
+static struct { int index, size; HBITMAP bmp; BOOL tried; } g_big[BIG_ICONS_MAX];
+static int g_big_next;
+
+static HBITMAP big_icon(const View *v, int index, int size)
+{
+    if (!v->icons256 || index < 0)
+        return NULL;
+    for (int i = 0; i < BIG_ICONS_MAX; i++)
+        if (g_big[i].tried && g_big[i].index == index && g_big[i].size == size)
+            return g_big[i].bmp;
+    HICON icon = ImageList_GetIcon(v->icons256, index, ILD_TRANSPARENT);
+    /* Внутри должно быть нарисовано хотя бы size точек — иначе это растянутая мелочь. */
+    HBITMAP bmp = icon ? picture_from_icon(icon, size, size) : NULL;
+    if (icon)
+        DestroyIcon(icon);
+    if (g_big[g_big_next].bmp)
+        DeleteObject(g_big[g_big_next].bmp);
+    g_big[g_big_next].index = index;
+    g_big[g_big_next].size = size;
+    g_big[g_big_next].bmp = bmp;
+    g_big[g_big_next].tried = TRUE;
+    g_big_next = (g_big_next + 1) % BIG_ICONS_MAX;
+    return bmp;
+}
+
+/* Системный значок: крупный и чёткий, если есть, иначе из списка нужного размера. */
+static void draw_system_icon(const View *v, HDC dc, int index, int x, int y, int size)
+{
+    HBITMAP big = size >= 32 ? big_icon(v, index, size) : NULL;
+    if (big) {
+        picture_draw(dc, big, x, y, size, size);
+        return;
+    }
+    HIMAGELIST list = size >= 48 ? v->icons48 : size >= 32 ? v->icons32 : v->icons16;
+    int native = size >= 48 ? 48 : size >= 32 ? 32 : 16;
+    if (list && index >= 0)
+        ImageList_Draw(list, index, dc, x + (size - native) / 2, y + (size - native) / 2, ILD_TRANSPARENT);
+}
+
 void draw_item_icon(const View *v, HDC dc, const Item *item, int x, int y, int size)
 {
     if (item->picture) {
         picture_draw(dc, item->picture, x, y, size, size);
         return;
     }
-    HIMAGELIST list = size >= 48 ? v->icons48 : size >= 32 ? v->icons32 : v->icons16;
-    if (list)
-        ImageList_Draw(list, item->icon, dc, x, y, ILD_TRANSPARENT);
+    draw_system_icon(v, dc, item->icon, x, y, size);
 }
 
 void draw_row_icon(const View *v, HDC dc, const Row *row, int x, int y, int size)
@@ -80,14 +117,13 @@ void draw_row_icon(const View *v, HDC dc, const Row *row, int x, int y, int size
         picture_draw(dc, row->picture, x, y, size, size);
         return;
     }
-    HIMAGELIST list = size >= 32 ? v->icons32 : v->icons16;
-    if (row->icon >= 0 && list) {
-        ImageList_Draw(list, row->icon, dc, x, y, ILD_TRANSPARENT);
+    if (row->icon >= 0) {
+        draw_system_icon(v, dc, row->icon, x, y, size);
         return;
     }
     /* Калькулятор и «искать везде» — свои простые значки: кружок со знаком. */
     RECT r = { x + size / 8, y + size / 8, x + size - size / 8, y + size - size / 8 };
-    fill_round(dc, &r, row->kind == ROW_CALC ? RGB(70, 170, 150) : RGB(110, 116, 132), size);
+    smooth_ellipse(dc, &r, row->kind == ROW_CALC ? RGB(70, 170, 150) : RGB(110, 116, 132));
     HFONT f = make_font(size * 5 / 8, FW_BOLD, L"Segoe UI", CLEARTYPE_QUALITY);
     text_out(dc, f, RGB(255, 255, 255), row->kind == ROW_CALC ? L"=" : L"…", &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     DeleteObject(f);

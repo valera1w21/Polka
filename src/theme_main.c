@@ -180,8 +180,10 @@ static void paint_grid(const View *v, HDC dc)
         } else if (m->idx[pane][k] == v->hover) {
             fill_round(dc, &bg, C_HOVER, px(v, 12));
         }
-        draw_item_icon(v, dc, it, cell.left + (cw - 48) / 2, cell.top + px(v, 10) + px(v, 2) * flash / 255, 48);
-        RECT label = { cell.left + px(v, 6), cell.top + px(v, 10) + 48 + px(v, 6), cell.right - px(v, 6), cell.bottom - px(v, 4) };
+        /* Значок растёт вместе с масштабом экрана (125%, 150%...) — картинки грузятся крупными, поэтому не мылятся. */
+        int isz = px(v, 48);
+        draw_item_icon(v, dc, it, cell.left + (cw - isz) / 2, cell.top + px(v, 10) + px(v, 2) * flash / 255, isz);
+        RECT label = { cell.left + px(v, 6), cell.top + px(v, 10) + isz + px(v, 6), cell.right - px(v, 6), cell.bottom - px(v, 4) };
         text_out(dc, v->font[F_LABEL], C_TEXT, it->name, &label,
                  DT_CENTER | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
     }
@@ -248,8 +250,9 @@ static void paint_results(const View *v, HDC dc)
             InflateRect(&sel, 0, -px(v, 2));
             fill_round(dc, &sel, mix_color(windows ? C_WIN_SEL : C_ACTIVE, C_WIN_TEXT, flash / 3), px(v, 10));
         }
-        draw_row_icon(v, dc, row, r.left + px(v, 10) + px(v, 2) * flash / 255, r.top + (rh - 32) / 2, 32);
-        RECT name = { r.left + px(v, 10) + 32 + px(v, 12), r.top + px(v, 3), r.right - px(v, 10), r.top + rh / 2 + px(v, 2) };
+        int isz = px(v, 32);
+        draw_row_icon(v, dc, row, r.left + px(v, 10) + px(v, 2) * flash / 255, r.top + (rh - isz) / 2, isz);
+        RECT name = { r.left + px(v, 10) + isz + px(v, 12), r.top + px(v, 3), r.right - px(v, 10), r.top + rh / 2 + px(v, 2) };
         RECT detail = { name.left, r.top + rh / 2, name.right, r.bottom - px(v, 3) };
         text_out(dc, v->font[F_HEAD], C_TEXT, row->name, &name, DT_LEFT | DT_BOTTOM | DT_SINGLELINE | DT_END_ELLIPSIS);
         text_out(dc, v->font[F_SMALL], windows ? C_WIN_TEXT : C_MUTED, row->detail, &detail,

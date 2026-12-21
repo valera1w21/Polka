@@ -50,7 +50,7 @@ struct View {
     BOOL            hotkey_busy;    /* выбранное сочетание занято другой программой */
     wchar_t         status[128];    /* короткое сообщение внизу («Убрано с полки…») */
     const Search   *search;         /* идёт поиск — показываем результаты по разделам, иначе NULL */
-    HIMAGELIST      icons48, icons32, icons16;
+    HIMAGELIST      icons256, icons48, icons32, icons16;   /* системные значки разных размеров */
     HFONT           font[4];        /* у каждого вида свои */
     Pulse           pulse;          /* вспышка после щелчка (level 0 — нет) */
 };

@@ -1585,6 +1585,8 @@ static void init_view(void)
     static const GUID kIidImageList =
         { 0x46EB5926, 0x582E, 0x4017, { 0x9F, 0xDF, 0xE8, 0x99, 0x8D, 0xAA, 0x09, 0x50 } };
     void *list = NULL;
+    if (SUCCEEDED(SHGetImageList(4 /* SHIL_JUMBO, 256 точек */, &kIidImageList, &list)))
+        app.view.icons256 = (HIMAGELIST)list;
     if (SUCCEEDED(SHGetImageList(2 /* SHIL_EXTRALARGE */, &kIidImageList, &list)))
         app.view.icons48 = (HIMAGELIST)list;
     if (SUCCEEDED(SHGetImageList(0 /* SHIL_LARGE */, &kIidImageList, &list)))

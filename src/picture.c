@@ -1,6 +1,7 @@
 #define COBJMACROS
 #include <windows.h>
 #include <wincodec.h>
+#include <stdlib.h>
 #include "picture.h"
 
 static HBITMAP load(const wchar_t *path, int size, BOOL crop_square, int min_side);
@@ -86,6 +87,64 @@ done:
     if (clipper) IWICBitmapClipper_Release(clipper);
     if (frame) IWICBitmapFrameDecode_Release(frame);
     if (decoder) IWICBitmapDecoder_Release(decoder);
+    IWICImagingFactory_Release(factory);
+    return bmp;
+}
+
+HBITMAP picture_from_icon(HICON icon, int size, int min_side)
+{
+    IWICImagingFactory *factory = NULL;
+    IWICBitmap *source = NULL;
+    IWICBitmapClipper *clipper = NULL;
+    HBITMAP bmp = NULL;
+    if (!icon || FAILED(CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
+                                         &IID_IWICImagingFactory, (void **)&factory)))
+        return NULL;
+    if (FAILED(IWICImagingFactory_CreateBitmapFromHICON(factory, icon, &source)))
+        goto done;
+
+    /* Где на холсте что-то нарисовано (непрозрачные точки)? */
+    UINT w = 0, h = 0;
+    IWICBitmap_GetSize(source, &w, &h);
+    if (!w || !h || w > 512 || h > 512)
+        goto done;
+    BYTE *pixels = malloc((size_t)w * h * 4);
+    if (!pixels)
+        goto done;
+    int left = (int)w, top = (int)h, right = -1, bottom = -1;
+    if (SUCCEEDED(IWICBitmap_CopyPixels(source, NULL, w * 4, w * h * 4, pixels)))
+        for (UINT y = 0; y < h; y++)
+            for (UINT x = 0; x < w; x++)
+                if (pixels[(y * w + x) * 4 + 3] > 16) {
+                    if ((int)x < left) left = (int)x;
+                    if ((int)x > right) right = (int)x;
+                    if ((int)y < top) top = (int)y;
+                    if ((int)y > bottom) bottom = (int)y;
+                }
+    free(pixels);
+    int content = right < 0 ? 0 : (right - left > bottom - top ? right - left : bottom - top) + 1;
+    if (content < min_side)
+        goto done;                                    /* маленький значок в углу — не наш случай */
+
+    /* Маленький значок посреди пустоты обрезаем по рисунку (квадратом), чтобы
+       он не получился крошечным; большой (почти во весь холст) берём целиком. */
+    IWICBitmapSource *from = (IWICBitmapSource *)source;
+    if (content < (int)w * 3 / 4) {
+        int cx = (left + right) / 2, cy = (top + bottom) / 2, half = content / 2 + 2;
+        WICRect box = { cx - half, cy - half, half * 2, half * 2 };
+        if (box.X < 0) box.X = 0;
+        if (box.Y < 0) box.Y = 0;
+        if (box.X + box.Width > (int)w) box.Width = (int)w - box.X;
+        if (box.Y + box.Height > (int)h) box.Height = (int)h - box.Y;
+        if (SUCCEEDED(IWICImagingFactory_CreateBitmapClipper(factory, &clipper)) &&
+            SUCCEEDED(IWICBitmapClipper_Initialize(clipper, from, &box)))
+            from = (IWICBitmapSource *)clipper;
+    }
+    bmp = to_dib(factory, from, size);
+
+done:
+    if (clipper) IWICBitmapClipper_Release(clipper);
+    if (source) IWICBitmap_Release(source);
     IWICImagingFactory_Release(factory);
     return bmp;
 }
