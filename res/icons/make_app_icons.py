@@ -6,6 +6,7 @@
 мелкие детали превращаются в кашу. Ретро-вариант нарисован по клеточкам
 и увеличивается без сглаживания.
 """
+import struct
 import subprocess
 from pathlib import Path
 
@@ -324,9 +325,23 @@ def build(name: str, big, small, crisp: bool = False) -> None:
         else:
             render(small() if size <= 32 else big(), size, png, crisp)
         pngs.append(png)
-    subprocess.run(["convert", *map(str, pngs), str(HERE / f"{name}.ico")], check=True)
+    write_ico(pngs, HERE / f"{name}.ico")
     for png in pngs:
         png.unlink()
+
+
+def write_ico(pngs: list[Path], out: Path) -> None:
+    """Собрать .ico из готовых PNG (каждый размер — сжатым PNG, Windows Vista+
+    это понимает): файл получается в разы меньше, чем с BMP внутри."""
+    blobs = [p.read_bytes() for p in pngs]
+    sizes = [struct.unpack(">II", b[16:24]) for b in blobs]       # ширина и высота из заголовка PNG
+    header = struct.pack("<HHH", 0, 1, len(blobs))
+    offset = 6 + 16 * len(blobs)
+    entries = b""
+    for blob, (w, h) in zip(blobs, sizes):
+        entries += struct.pack("<BBBBHHII", w % 256, h % 256, 0, 0, 1, 32, len(blob), offset)
+        offset += len(blob)
+    out.write_bytes(header + entries + b"".join(blobs))
 
 
 if __name__ == "__main__":
