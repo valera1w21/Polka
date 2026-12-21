@@ -183,6 +183,121 @@ def c_small() -> str:
     return svg(pixels(C_16, C_PALETTE, 16), crisp=True)
 
 
+# ---------- D. «Ночь-ретро» — «Ночь», нарисованная по клеточкам ----------
+
+D_PALETTE = {"N": "#1a1230", "E": "#2a1f45", "S": "#d9d2ee", "M": "#ece6d6", "K": "#07050c",
+             "C": "#a33244", "c": "#6e1f2c", "V": "#6a52a8", "v": "#43317a", "B": "#d8cfb8",
+             "b": "#9c927a", "G": "#c9a96e", "P": "#4a3f66", "p": "#8a78b8"}
+
+
+def stamp(grid: list[list[str]], sprite: str, x0: int, y0: int) -> None:
+    """Наложить картинку из строк (точка — прозрачно) с левого верхнего угла (x0, y0)."""
+    for dy, row in enumerate(sprite.strip("\n").split("\n")):
+        for dx, ch in enumerate(row):
+            if ch != ".":
+                grid[y0 + dy][x0 + dx] = ch
+
+
+MOON_32 = """
+..MMM...
+.MMM....
+MMM.....
+MMM.....
+MMM.....
+MMM.....
+.MMM....
+..MMM...
+"""
+RED_BOOK_32 = """
+KKKKKK
+KCCCcK
+KGGGGK
+KCCCcK
+KCCCcK
+KCCCcK
+KCCCcK
+KCCCcK
+KGGGGK
+KCCCcK
+KCCCcK
+"""
+VIOLET_BOOK_32 = """
+KKKKK
+KVVvK
+KGGGK
+KVVvK
+KVVvK
+KVVvK
+KGGGK
+KVVvK
+"""
+BONE_BOOK_32 = """
+......KK
+.....KBK
+....KBBK
+...KBBbK
+..KBBbK.
+.KBBbK..
+KBBbK...
+KBbK....
+KKK.....
+"""
+
+NIGHT_16 = """
+................
+..EEEEEEEEEEEE..
+.EEESEEEEEMMEEE.
+.EEEEEESEMMEEEE.
+.ESEEEEEEMMEEEE.
+.EEEEEEEEEMMEEE.
+.NNKKKNNNNNNNNN.
+.NNCCcNNNNNNKKN.
+.NNGGGKKKNNKBKN.
+.NNCCcVVvNKBbKN.
+.NNCCcGGGKBbKNN.
+.NNCCcVVvKbKNNN.
+.NppppppppppppN.
+.NPPPPPPPPPPPPN.
+.NNKNNNNNNNNKNN.
+................
+"""
+
+
+def night_grid(n: int) -> list[str]:
+    """Сетка n x n (32 или 16): ночь, звёзды, луна, три книги на полке."""
+    if n == 16:
+        rows = NIGHT_16.strip("\n").split("\n")
+        assert all(len(r) == 16 for r in rows) and len(rows) == 16
+        return rows
+    g = [["." for _ in range(32)] for _ in range(32)]
+    for y in range(1, 31):                        # плитка: небо сверху светлее, углы срезаны
+        for x in range(1, 31):
+            g[y][x] = "E" if y <= 10 else "N"
+    for x, y in [(1, 1), (30, 1), (1, 30), (30, 30)]:
+        g[y][x] = "."
+    for x, y in [(5, 4), (10, 3), (14, 7), (8, 8), (17, 5)]:
+        g[y][x] = "S"
+    stamp(g, MOON_32, 21, 3)
+    stamp(g, RED_BOOK_32, 5, 11)
+    stamp(g, VIOLET_BOOK_32, 11, 14)
+    stamp(g, BONE_BOOK_32, 16, 13)
+    for x in range(4, 28):                         # полка и ножки
+        g[22][x] = "p"
+        g[23][x] = g[24][x] = "P"
+        g[25][x] = "K"
+    for x in (6, 7, 24, 25):
+        g[26][x] = g[27][x] = "K"
+    return ["".join(row) for row in g]
+
+
+def d_big() -> str:
+    return svg(pixels(night_grid(32), D_PALETTE, 8), crisp=True)
+
+
+def d_small() -> str:
+    return svg(pixels(night_grid(16), D_PALETTE, 16), crisp=True)
+
+
 # ---------- Сборка ----------
 
 def render(svg_text: str, size: int, out: Path, crisp: bool) -> None:
@@ -218,4 +333,5 @@ if __name__ == "__main__":
     build("polka-shelf", a_big, a_small)
     build("polka-night", b_big, b_small)
     build("polka-retro", c_big, c_small, crisp=True)
+    build("polka-night-retro", d_big, d_small, crisp=True)
     print("готово:", ", ".join(p.name for p in sorted(HERE.glob("*.ico"))))
