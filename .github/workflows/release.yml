@@ -67,5 +67,9 @@ jobs:
           # checkout приносит тег без текста — забираем его целиком, чтобы
           # в «Что нового» попал текст тега, а не сообщение коммита
           git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          # Название — номер и первая строка описания: «Полка 1.3.2 — Значки»
+          subject="$(git tag --list --format='%(contents:subject)' "$GITHUB_REF_NAME")"
+          title="Полка ${GITHUB_REF_NAME#v}"
+          [ -n "$subject" ] && title="$title — $subject"
           gh release create "$GITHUB_REF_NAME" build/Polka.exe build/Polka.exe.sig build/Polka.exe.sig2 \
-            --title "Полка ${GITHUB_REF_NAME#v}" --notes-from-tag
+            --title "$title" --notes-from-tag

@@ -194,7 +194,7 @@ src/version.h        номер версии и адрес репозитори�
 tools/               выпуск: ключи, сборка и подпись для GitHub (.github/workflows/release.yml)
 res/c95_*.ico        свои значки в стиле Windows 95 (рисует res/make_icons.py)
 res/icons/           значки самой Полки: «Полка», «Ночь», «Ночь-ретро», «Ретро» (SVG + .ico, рисует
-                     make_app_icons.py); у программы сейчас «Ночь» — она скопирована в res/app.ico
+                     make_app_icons.py); у программы сейчас «Ночь-ретро» — она скопирована в res/app.ico
 res/vga16.psf        шрифт VGA 8x16 с кириллицей (FullCyrSlav-VGA16, Dmitry
                      Bolkhovityanov; лицензия в res/LICENSE-u_vga16.txt), вшит в exe
 test/                проверки логики и тестовые помощники для Wine

@@ -232,19 +232,21 @@ KVVvK
 KGGGK
 KVVvK
 """
-BONE_BOOK_32 = """
-KKKKK
-KBBbK
-KcccK
-KBBbK
-KcccK
-KBBbK
-"""
-LYING_BOOK_32 = """
-KKKKKKKK
-KVVVVVvK
-KGGGGGGK
-KKKKKKKK
+# Белая книга с двумя красными полосками (белый-красный-белый-красный-белый)
+# прислонилась к фиолетовой, как в «Ночи». Ступеньки наклона — посреди белой
+# части, не на полосках: так книга выглядит целой, а не стопкой кубиков.
+LEANING_BOOK_32 = """
+KKKKKK..
+KBBBbK..
+KCCCCK..
+KBBBbK..
+.KBBBbK.
+.KBBBbK.
+.KBBBbK.
+..KBBBbK
+..KCCCCK
+..KBBBbK
+..KKKKKK
 """
 
 NIGHT_16 = """
@@ -255,10 +257,10 @@ NIGHT_16 = """
 .ESEEEEEEMMEEEE.
 .EEEEEEEEEMMEEE.
 .NNKKKNNNNNNNNN.
-.NNCCcNNNNNNNNN.
-.NNGGGKKKNNNNNN.
-.NNCCcVVvKKKNNN.
-.NNCCcGGGBBbNNN.
+.NNCCcNNBBbNNNN.
+.NNGGGKKCCCNNNN.
+.NNCCcVVvBBbNNN.
+.NNCCcGGGCCCNNN.
 .NNCCcVVvBBbNNN.
 .NppppppppppppN.
 .NPPPPPPPPPPPPN.
@@ -285,8 +287,7 @@ def night_grid(n: int) -> list[str]:
     dy = 2                                         # книги и полка чуть ниже — по центру плитки
     stamp(g, RED_BOOK_32, 5, 11 + dy)
     stamp(g, VIOLET_BOOK_32, 11, 14 + dy)
-    stamp(g, BONE_BOOK_32, 16, 16 + dy)
-    stamp(g, LYING_BOOK_32, 21, 18 + dy)
+    stamp(g, LEANING_BOOK_32, 15, 11 + dy)
     for x in range(4, 28):                         # полка висит на стене: без ножек, с тенью
         g[22 + dy][x] = "p"
         g[23 + dy][x] = "P"
