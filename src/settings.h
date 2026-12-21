@@ -11,6 +11,7 @@
 #define SUB_GROUPS L"Groups"
 #define SUB_PINS   L"Pins"
 #define SUB_HIDDEN L"Hidden"
+#define SUB_SEARCH_DIRS L"SearchFolders"   /* свои папки для поиска файлов: путь = 1 */
 
 /* Файл, из которого вид «Классика» берёт значки (например, shell32.dll от Windows 98). */
 #define SET_CLASSIC_ICONS L"ClassicIconsFile"

@@ -126,7 +126,11 @@ static void add_apps(Search *s, const wchar_t *query, const AppList *apps)
 
 static void add_files(Search *s, const wchar_t *query, const FileResults *files, BOOL pending)
 {
-    header(s, SEC_FILES, pending ? L"ищу…" : (files && files->failed ? L"поиск Windows недоступен" : NULL));
+    /* Индекс Windows мог не ответить (служба выключена) — свои папки всё равно просмотрены. */
+    header(s, SEC_FILES, pending ? L"ищу…"
+                       : !files || !files->failed ? NULL
+                       : files->count ? L"без индекса Windows — только Загрузки и свои папки"
+                                      : L"поиск Windows недоступен");
     int shown = 0;
     if (files && !pending)
         for (int i = 0; i < files->count && shown < MAX_FILES; i++, shown++) {

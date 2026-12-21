@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <math.h>
 #include "../src/groups.h"
+#include "../src/filesearch.h"
 #include "../src/calc.h"
 #include "../src/search.h"
 
@@ -82,6 +83,12 @@ int main(void)
     search_move(&s, 3); const Row *keep = search_selected(&s); wchar_t kname[160]; lstrcpyW(kname, keep->name);
     search_build(&s, L"d", &items, &apps, &files, FALSE);
     CHECK(!lstrcmpW(search_selected(&s)->name, kname), "selection survives rebuild");
+
+    CHECK(filesearch_name_matches(L"Create-Mod-1.21.jar", L"create"), "file name: case does not matter");
+    CHECK(filesearch_name_matches(L"Мой Реферат.docx", L"реф"), "file name: Russian, case");
+    CHECK(filesearch_name_matches(L"create-mod-1.21.jar", L"mod create"), "file name: words in any order");
+    CHECK(!filesearch_name_matches(L"create.jar", L"mod create"), "file name: every word must be there");
+    CHECK(!filesearch_name_matches(L"anything", L"   "), "file name: empty query finds nothing");
 
     printf(failed ? "FAILED: %d\n" : "ALL OK\n", failed);
     return failed;

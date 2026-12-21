@@ -51,6 +51,7 @@ enum {
     ID_ADD_FILE = 180, ID_ADD_FOLDER,
     ID_CLASSIC_ICONS_FILE = 190, ID_CLASSIC_ICONS_OWN,
     ID_ROW_OPEN = 200, ID_ROW_LOCATE, ID_ROW_PIN_FIRST,           /* + группа */
+    ID_SEARCH_DIR_ADD = 210, ID_SEARCH_DIR_FIRST,                 /* + номер папки: убрать */
 };
 
 static const Theme *const kThemes[] = { &THEME_MAIN, &THEME_CLASSIC, &THEME_DOS };
@@ -83,6 +84,8 @@ typedef struct {
     FileResults *files;               /* последний ответ поиска файлов */
     LONG        files_gen;            /* номер запроса — чтобы выбросить устаревшие ответы */
     BOOL        files_pending;
+    wchar_t     search_dirs[FILESEARCH_DIRS_MAX][MAX_PATH];   /* свои папки для поиска файлов */
+    int         search_dir_count;
     DWORD       hidden_at;            /* когда полка спряталась (GetTickCount) */
     int         desktop_tries;
 } App;
@@ -235,12 +238,28 @@ static void query_changed(void)
     rebuild();
 }
 
+/* ---------- Свои папки для поиска файлов (диск D:, папка с проектами...) ---------- */
+
+static void collect_search_dir(const wchar_t *name, DWORD value, void *ctx)
+{
+    (void)value; (void)ctx;
+    if (app.search_dir_count < FILESEARCH_DIRS_MAX)
+        StringCchCopyW(app.search_dirs[app.search_dir_count++], MAX_PATH, name);
+}
+
+static void load_search_dirs(void)
+{
+    app.search_dir_count = 0;
+    settings_sub_enum(SUB_SEARCH_DIRS, collect_search_dir, NULL);
+}
+
 static void start_file_search(void)
 {
     KillTimer(app.hwnd, TIMER_FILES);
     if (!app.files_pending || !app.view.model.query[0])
         return;
-    if (!filesearch_start(app.hwnd, WM_APP_FILES, app.view.model.query, app.files_gen))
+    if (!filesearch_start(app.hwnd, WM_APP_FILES, app.view.model.query, app.files_gen,
+                          (const wchar_t (*)[MAX_PATH])app.search_dirs, app.search_dir_count))
         SetTimer(app.hwnd, TIMER_FILES, 150, NULL);   /* прошлый поиск ещё идёт — чуть позже */
 }
 
@@ -259,6 +278,10 @@ static void on_files_found(WPARAM gen, LPARAM lp)
     free(app.files);
     app.files = res;
     app.files_pending = FALSE;
+    /* Пока искали, курсор стоял на «Искать везде» — теперь пусть встанет на первый найденный. */
+    const Row *cur = search_selected(&app.search);
+    if (cur && cur->kind == ROW_MORE)
+        app.search.sel = -1;
     search_refresh();
     InvalidateRect(app.hwnd, NULL, FALSE);
 }
@@ -348,6 +371,7 @@ static void shelf_show(void)
     model_clear_query(&app.view.model);
     ZeroMemory(app.view.model.scroll, sizeof app.view.model.scroll);
     app.apps_loaded = FALSE;
+    load_search_dirs();
     app.visible = TRUE;
     query_changed();
     place_window();
@@ -670,6 +694,53 @@ static void quit(BOOL restore_icons)
 
 /* ---------- Меню ---------- */
 
+/* Подменю «Где искать файлы»: что ищется всегда + твои папки (щелчок — убрать). */
+static HMENU search_dirs_menu(void)
+{
+    HMENU m = CreatePopupMenu();
+    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, L"Всегда: Загрузки, Рабочий стол, Документы");
+    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, L"и индекс поиска Windows");
+    load_search_dirs();
+    if (app.search_dir_count) {
+        AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+        for (int i = 0; i < app.search_dir_count; i++) {
+            wchar_t text[MAX_PATH + 16];
+            StringCchPrintfW(text, ARRAYSIZE(text), L"Не искать в %s", app.search_dirs[i]);
+            AppendMenuW(m, MF_STRING, (UINT_PTR)(ID_SEARCH_DIR_FIRST + i), text);
+        }
+    }
+    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(m, MF_STRING | (app.search_dir_count >= FILESEARCH_DIRS_MAX ? MF_GRAYED : 0),
+                ID_SEARCH_DIR_ADD, L"Искать ещё в папке… (например, диск D:)");
+    return m;
+}
+
+static void add_search_dir(void)
+{
+    wchar_t path[MAX_PATH], msg[MAX_PATH + 64];
+    if (!pick_folder(path, L"Где ещё искать файлы"))
+        return;
+    settings_sub_set(SUB_SEARCH_DIRS, path, 1);
+    load_search_dirs();
+    StringCchPrintfW(msg, ARRAYSIZE(msg), L"Теперь ищу и в %s", path);
+    set_status(msg);
+    if (app.view.model.query[0])
+        query_changed();
+}
+
+static void remove_search_dir(int index)
+{
+    wchar_t msg[MAX_PATH + 64];
+    if (index < 0 || index >= app.search_dir_count)
+        return;
+    StringCchPrintfW(msg, ARRAYSIZE(msg), L"Больше не ищу в %s", app.search_dirs[index]);
+    settings_sub_delete(SUB_SEARCH_DIRS, app.search_dirs[index]);
+    load_search_dirs();
+    set_status(msg);
+    if (app.view.model.query[0])
+        query_changed();
+}
+
 static void append_main_items(HMENU menu)
 {
     static const wchar_t *const kCornerNames[] = {
@@ -701,6 +772,7 @@ static void append_main_items(HMENU menu)
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)themes, L"Вид");
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)keys, app.view.hotkey_busy ? L"Горячая клавиша (сейчас занята!)" : L"Горячая клавиша");
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)corners, L"Угол экрана");
+    AppendMenuW(menu, MF_POPUP, (UINT_PTR)search_dirs_menu(), L"Где искать файлы");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING | (settings_get(SET_HIDE_ICONS, 1) ? MF_CHECKED : 0),
                 ID_HIDE_ICONS, L"Прятать значки на рабочем столе");
@@ -752,6 +824,10 @@ static int run_menu(HMENU menu, POINT at)
 
 static void do_command(int cmd, const Item *item, int group)
 {
+    if (cmd >= ID_SEARCH_DIR_FIRST && cmd < ID_SEARCH_DIR_FIRST + FILESEARCH_DIRS_MAX) {
+        remove_search_dir(cmd - ID_SEARCH_DIR_FIRST);
+        return;
+    }
     if (cmd >= ID_CORNER_FIRST && cmd <= ID_CORNER_FIRST + CORNER_BOTTOM_RIGHT) {
         app.corner_setting = (Corner)(cmd - ID_CORNER_FIRST);
         settings_set(SET_CORNER, (DWORD)app.corner_setting);
@@ -800,6 +876,7 @@ static void do_command(int cmd, const Item *item, int group)
     case ID_ITEM_REMOVE:    remove_item(item); break;
     case ID_ADD_FILE:       add_to_shelf(FALSE, group); break;
     case ID_ADD_FOLDER:     add_to_shelf(TRUE, group); break;
+    case ID_SEARCH_DIR_ADD: add_search_dir(); break;
     case ID_CLASSIC_ICONS_FILE: choose_classic_icons(); break;
     case ID_CLASSIC_ICONS_OWN:
         settings_set_text(SET_CLASSIC_ICONS, NULL);
