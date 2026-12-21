@@ -48,7 +48,11 @@ enum {
     WM_APP_UPDATE_DONE = WM_APP + 6,      /* установка закончилась */
     WM_APP_UPDATE_UI = WM_APP + 7,        /* что нажали в окне обновления */
 };
-enum { TIMER_CORNER = 1, TIMER_DESKTOP = 2, TIMER_STATUS = 3, TIMER_FILES = 4, TIMER_UPDATE = 5 };
+enum { TIMER_CORNER = 1, TIMER_DESKTOP = 2, TIMER_STATUS = 3, TIMER_FILES = 4, TIMER_UPDATE = 5, TIMER_PULSE = 6 };
+
+#define PULSE_FRAME_MS 15     /* вспышка после щелчка: кадр раз в 15 мс */
+#define PULSE_STEP     40     /* яркость 255 → 0 за ~7 кадров, это около 0,1 с */
+enum { AFTER_NONE, AFTER_OPEN_ITEM, AFTER_OPEN_ROW };
 
 #define UPDATE_FIRST_CHECK_MS  (30 * 1000)           /* первый раз — через полминуты после запуска */
 #define UPDATE_EVERY_MS        (6 * 60 * 60 * 1000)  /* потом раз в 6 часов */
@@ -101,6 +105,9 @@ typedef struct {
     UpdateInfo *update;               /* найденная новая версия (NULL — нет) */
     BOOL        update_manual;        /* проверку запустили из меню — сказать результат */
     BOOL        balloon_is_update;    /* последняя подсказка у часов — про обновление */
+    int         after;                /* AFTER_*: что сделать, когда вспышка погаснет */
+    int         after_item;           /* номер в app.items */
+    Row         after_row;            /* копия строки поиска (поиск может перестроиться) */
     int         search_dir_count;
     DWORD       hidden_at;            /* когда полка спряталась (GetTickCount) */
     int         desktop_tries;
@@ -121,6 +128,7 @@ static void trace(const char *what)
 
 static void shelf_show(void);
 static void shelf_hide(void);
+static void launch_selected(void);
 
 /* ---------- Значок у часов ---------- */
 
@@ -1111,7 +1119,7 @@ static void fkey(int n)
         set_status(L"Поиск: просто начни печатать — программы, файлы, настройки, калькулятор.");
         break;
     case 4:  if (item) move_item(item, (item->group + 1) % GROUP_COUNT); break;
-    case 5:  open_item(item, NULL); break;
+    case 5:  if (item) launch_selected(); break;
     case 6:  locate_item(item); break;
     case 7:  add_to_shelf(FALSE, current_group()); break;
     case 8:  remove_item(item); break;
@@ -1125,6 +1133,73 @@ static void fkey(int n)
     case 10: shelf_hide(); break;
     default: break;
     }
+}
+
+/* ---------- Вспышка после щелчка ----------
+   Запуск ждёт, пока вспышка погаснет (около 0,1 с), — иначе полка пропадёт
+   раньше, чем её видно. Если в Windows выключена анимация («Специальные
+   возможности → Эффекты анимации»), вспышки нет и всё запускается сразу. */
+
+static BOOL animations_on(void)
+{
+    BOOL on = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0);
+    return on;
+}
+
+static void run_after(void)
+{
+    int what = app.after;
+    app.after = AFTER_NONE;
+    if (what == AFTER_OPEN_ITEM && app.after_item >= 0 && app.after_item < app.items.count)
+        open_item(&app.items.items[app.after_item], NULL);
+    else if (what == AFTER_OPEN_ROW)
+        open_row(&app.after_row);
+}
+
+static void pulse_start(HitKind kind, int pane, int pos)
+{
+    if (!animations_on()) {
+        run_after();
+        return;
+    }
+    Pulse p = { kind, pane, pos, 255 };
+    app.view.pulse = p;
+    SetTimer(app.hwnd, TIMER_PULSE, PULSE_FRAME_MS, NULL);
+    InvalidateRect(app.hwnd, NULL, FALSE);
+}
+
+static void pulse_tick(void)
+{
+    app.view.pulse.level -= PULSE_STEP;
+    if (app.view.pulse.level <= 0) {
+        app.view.pulse.level = 0;
+        KillTimer(app.hwnd, TIMER_PULSE);
+        run_after();
+    }
+    InvalidateRect(app.hwnd, NULL, FALSE);
+}
+
+/* Запустить выбранный значок — после вспышки. */
+static void launch_selected(void)
+{
+    const Item *item = selected_item();
+    if (!item)
+        return;
+    app.after = AFTER_OPEN_ITEM;
+    app.after_item = (int)(item - app.items.items);
+    pulse_start(HIT_ITEM, app.view.model.pane, app.view.model.pos);
+}
+
+/* Открыть выбранную строку поиска — после вспышки. */
+static void launch_row(void)
+{
+    const Row *row = search_selected(&app.search);
+    if (!row)
+        return;
+    app.after = AFTER_OPEN_ROW;
+    app.after_row = *row;
+    pulse_start(HIT_ROW, 0, app.search.sel);
 }
 
 /* Клавиши, пока на экране результаты поиска. */
@@ -1145,7 +1220,7 @@ static void on_search_key(WPARAM vk, BOOL ctrl, BOOL shift)
     case VK_END:    search_move(s, s->count); break;
     case VK_TAB:    search_next_section(s, shift ? -1 : 1); break;
     case VK_RETURN:
-    case VK_F5:     open_row(search_selected(s)); return;
+    case VK_F5:     launch_row(); return;
     case VK_F6:     if (search_selected(s)) locate_path(search_selected(s)->path); return;
     case VK_BACK:
         if (model_backspace(&app.view.model))
@@ -1197,7 +1272,7 @@ static void on_key(WPARAM vk, LPARAM lp)
     case VK_HOME:   model_home_end(m, FALSE); break;
     case VK_END:    model_home_end(m, TRUE); break;
     case VK_TAB:    model_next_pane(m, shift ? -1 : 1); break;
-    case VK_RETURN: open_item(selected_item(), NULL); return;
+    case VK_RETURN: launch_selected(); return;
     case VK_DELETE: remove_item(selected_item()); return;
     case VK_BACK:
         if (model_backspace(m))
@@ -1237,22 +1312,27 @@ static void on_click(POINT pt, BOOL dbl)
         search_select(&app.search, h.pos);
         InvalidateRect(app.hwnd, NULL, FALSE);
         if (!dos || dbl)
-            open_row(search_selected(&app.search));
+            launch_row();
         break;
     case HIT_ITEM:
         model_select(&app.view.model, h.pane, h.pos);
         InvalidateRect(app.hwnd, NULL, FALSE);
         /* В DOS, как в Norton Commander: щелчок выбирает, двойной — запускает. */
         if (!dos || dbl)
-            open_item(selected_item(), NULL);
+            launch_selected();
         break;
     case HIT_PANE:
         model_select(&app.view.model, h.pane, app.view.model.pane == h.pane ? app.view.model.pos : 0);
-        InvalidateRect(app.hwnd, NULL, FALSE);
+        pulse_start(HIT_PANE, h.pane, 0);
         break;
-    case HIT_VIEW:  set_theme((app.theme_index + 1) % THEME_COUNT); break;
+    case HIT_VIEW:
+        set_theme((app.theme_index + 1) % THEME_COUNT);
+        pulse_start(HIT_VIEW, 0, 0);
+        break;
     case HIT_SETTINGS: {
         POINT at;
+        pulse_start(HIT_SETTINGS, 0, 0);
+        UpdateWindow(app.hwnd);                    /* показать нажатие до того, как откроется меню */
         GetCursorPos(&at);
         show_main_menu(at);
         break;
@@ -1401,6 +1481,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             desktop_apply();
         else if (wp == TIMER_FILES)
             start_file_search();
+        else if (wp == TIMER_PULSE)
+            pulse_tick();
         else if (wp == TIMER_UPDATE) {
             SetTimer(hwnd, TIMER_UPDATE, UPDATE_EVERY_MS, NULL);
             if (settings_get(SET_UPDATE_AUTO, 1) && !update_window_open())

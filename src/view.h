@@ -16,6 +16,14 @@ typedef struct {
     int     key;           /* для HIT_KEY: номер F-клавиши 1..10 */
 } Hit;
 
+/* Короткая «вспышка» после щелчка или Enter: что нажали и насколько ярко.
+   level идёт от 255 до 0 примерно за десятую долю секунды. */
+typedef struct {
+    HitKind kind;          /* HIT_ITEM, HIT_ROW, HIT_PANE, HIT_VIEW, HIT_SETTINGS */
+    int     pane, pos;
+    int     level;
+} Pulse;
+
 typedef struct View View;
 
 typedef struct {
@@ -44,6 +52,7 @@ struct View {
     const Search   *search;         /* идёт поиск — показываем результаты по разделам, иначе NULL */
     HIMAGELIST      icons48, icons32, icons16;
     HFONT           font[4];        /* у каждого вида свои */
+    Pulse           pulse;          /* вспышка после щелчка (level 0 — нет) */
 };
 
 extern const Theme THEME_MAIN, THEME_CLASSIC, THEME_DOS;
@@ -52,6 +61,8 @@ extern const Theme THEME_MAIN, THEME_CLASSIC, THEME_DOS;
 int  px(const View *v, int value);                       /* размер под масштаб экрана */
 HFONT make_font(int pixel_height, int weight, const wchar_t *face, DWORD quality);
 void fill_rect(HDC dc, const RECT *r, COLORREF color);
+COLORREF mix_color(COLORREF a, COLORREF b, int level);    /* level 0 — a, 255 — b */
+int  pulse_level(const View *v, HitKind kind, int pane, int pos);  /* 0 — эта штука не вспыхивает */
 void fill_round(HDC dc, const RECT *r, COLORREF color, int radius);
 void frame_rect(HDC dc, const RECT *r, COLORREF color, int width);
 void text_out(HDC dc, HFONT font, COLORREF color, const wchar_t *text, RECT *r, UINT flags);

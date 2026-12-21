@@ -90,8 +90,9 @@ static void paint_sidebar(const View *v, HDC dc)
 
     for (int t = 0; t < TAB_COUNT; t++) {
         RECT r = tab_rect(v, t);
-        if (t == m->pane)
-            fill_round(dc, &r, C_ACTIVE, px(v, 10));
+        int flash = pulse_level(v, HIT_PANE, t, 0);
+        if (t == m->pane || flash)
+            fill_round(dc, &r, mix_color(t == m->pane ? C_ACTIVE : C_SIDE, tab_color(t), flash / 4), px(v, 10));
         RECT dot = { r.left + px(v, 12), (r.top + r.bottom) / 2 - px(v, 4), 0, 0 };
         dot.right = dot.left + px(v, 8);
         dot.bottom = dot.top + px(v, 8);
@@ -111,9 +112,11 @@ static void paint_sidebar(const View *v, HDC dc)
     text_out(dc, v->font[F_SMALL], v->hotkey_busy ? RGB(214, 120, 100) : C_MUTED, hk, &hkr,
              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     RECT b = view_button(v);
+    fill_rect(dc, &b, mix_color(C_SIDE, C_BORDER, pulse_level(v, HIT_VIEW, 0, 0)));
     frame_rect(dc, &b, C_BORDER, px(v, 1));
     text_out(dc, v->font[F_LABEL], C_TEXT, L"Вид  F2", &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     b = settings_button(v);
+    fill_rect(dc, &b, mix_color(C_SIDE, C_BORDER, pulse_level(v, HIT_SETTINGS, 0, 0)));
     frame_rect(dc, &b, C_BORDER, px(v, 1));
     text_out(dc, v->font[F_LABEL], C_TEXT, L"Настройки", &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
@@ -167,15 +170,17 @@ static void paint_grid(const View *v, HDC dc)
         cell.bottom = cell.top + ch;
         RECT bg = cell;
         InflateRect(&bg, -px(v, 3), -px(v, 3));
+        /* Щёлкнули — плитка на миг подсвечивается цветом группы и «нажимается» на 2 точки. */
+        int flash = pulse_level(v, HIT_ITEM, pane, k);
         if (k == m->pos) {
             fill_round(dc, &bg, group_color(it->group), px(v, 12));
             RECT in = bg;
             InflateRect(&in, -px(v, 2), -px(v, 2));
-            fill_round(dc, &in, C_ACTIVE, px(v, 10));
+            fill_round(dc, &in, mix_color(C_ACTIVE, group_color(it->group), flash / 3), px(v, 10));
         } else if (m->idx[pane][k] == v->hover) {
             fill_round(dc, &bg, C_HOVER, px(v, 12));
         }
-        draw_item_icon(v, dc, it, cell.left + (cw - 48) / 2, cell.top + px(v, 10), 48);
+        draw_item_icon(v, dc, it, cell.left + (cw - 48) / 2, cell.top + px(v, 10) + px(v, 2) * flash / 255, 48);
         RECT label = { cell.left + px(v, 6), cell.top + px(v, 10) + 48 + px(v, 6), cell.right - px(v, 6), cell.bottom - px(v, 4) };
         text_out(dc, v->font[F_LABEL], C_TEXT, it->name, &label,
                  DT_CENTER | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
@@ -237,12 +242,13 @@ static void paint_results(const View *v, HDC dc)
                 text_out(dc, v->font[F_SMALL], C_MUTED, row->detail, &t, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
             continue;
         }
+        int flash = pulse_level(v, HIT_ROW, 0, i);
         if (i == s->sel) {
             RECT sel = r;
             InflateRect(&sel, 0, -px(v, 2));
-            fill_round(dc, &sel, windows ? C_WIN_SEL : C_ACTIVE, px(v, 10));
+            fill_round(dc, &sel, mix_color(windows ? C_WIN_SEL : C_ACTIVE, C_WIN_TEXT, flash / 3), px(v, 10));
         }
-        draw_row_icon(v, dc, row, r.left + px(v, 10), r.top + (rh - 32) / 2, 32);
+        draw_row_icon(v, dc, row, r.left + px(v, 10) + px(v, 2) * flash / 255, r.top + (rh - 32) / 2, 32);
         RECT name = { r.left + px(v, 10) + 32 + px(v, 12), r.top + px(v, 3), r.right - px(v, 10), r.top + rh / 2 + px(v, 2) };
         RECT detail = { name.left, r.top + rh / 2, name.right, r.bottom - px(v, 3) };
         text_out(dc, v->font[F_HEAD], C_TEXT, row->name, &name, DT_LEFT | DT_BOTTOM | DT_SINGLELINE | DT_END_ELLIPSIS);

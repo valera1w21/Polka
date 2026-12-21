@@ -10,7 +10,8 @@
 #include "picture.h"
 #include "settings.h"
 
-#define ICON_PX     48
+#define ICON_PX     96    /* грузим вдвое крупнее, чем рисуем, — чётко и на экранах с масштабом 150–200% */
+#define SHARP_MIN   64    /* значок меньше 64 точек растянутым выглядит мылом */
 #define MAX_LIBS    16
 #define MAX_ICONS   1000
 
@@ -134,20 +135,22 @@ static BOOL find_image(const wchar_t *dir, const wchar_t *prefix, BOOL hex40, in
     return found;
 }
 
-/* Картинка игры из кэша библиотеки Steam (appcache\librarycache). По порядку:
-     1. значок игры:  <id>_icon.jpg  или  <id>\<40 hex>.jpg;
-     2. обложка:      <id>_library_600x900.jpg  или  <id>\...\library_600x900*.jpg;
-     3. шапка:        <id>_header.jpg, <id>_library_header.jpg  или такие же в <id>\...
-   Из обложки и шапки вырезается квадрат из середины — получается «фотка» игры.
+/* Картинка игры из кэша библиотеки Steam (appcache\librarycache). Ищем самую чёткую:
+     1. значок игры (<id>_icon.jpg или <id>\<40 hex>.jpg) — если он не меньше 64 точек;
+     2. обложка library_600x900 — квадрат из середины;
+     3. шапка header / library_header — квадрат из середины;
+     4. значок любого размера (у Steam он часто 32x32 — лучше, чем ничего);
+     5. library_capsule.
    Нет ничего — NULL (тогда в Классике будет джойстик). */
 static HBITMAP load_icon(const wchar_t *root, unsigned appid)
 {
-    static const struct { const wchar_t *flat; const wchar_t *prefix; BOOL crop; } kOrder[] = {
-        { L"icon",               NULL,               FALSE },
-        { L"library_600x900",    L"library_600x900", TRUE  },
-        { L"header",             L"header",          TRUE  },
-        { L"library_header",     L"library_header",  TRUE  },
-        { NULL,                  L"library_capsule", TRUE  },
+    static const struct { const wchar_t *flat; const wchar_t *prefix; BOOL crop; int min_side; } kOrder[] = {
+        { L"icon",               NULL,               FALSE, SHARP_MIN },
+        { L"library_600x900",    L"library_600x900", TRUE,  SHARP_MIN },
+        { L"header",             L"header",          TRUE,  SHARP_MIN },
+        { L"library_header",     L"library_header",  TRUE,  SHARP_MIN },
+        { L"icon",               NULL,               FALSE, 0 },
+        { NULL,                  L"library_capsule", TRUE,  0 },
     };
     wchar_t cache[MAX_PATH], dir[MAX_PATH], path[MAX_PATH];
     HBITMAP bmp = NULL;
@@ -157,10 +160,10 @@ static HBITMAP load_icon(const wchar_t *root, unsigned appid)
     for (size_t i = 0; i < ARRAYSIZE(kOrder) && !bmp; i++) {
         if (kOrder[i].flat) {
             StringCchPrintfW(path, MAX_PATH, L"%s\\%u_%s.jpg", cache, appid, kOrder[i].flat);
-            bmp = picture_load(path, ICON_PX, kOrder[i].crop);
+            bmp = picture_load_sharp(path, ICON_PX, kOrder[i].crop, kOrder[i].min_side);
         }
         if (!bmp && find_image(dir, kOrder[i].prefix, kOrder[i].prefix == NULL, kOrder[i].prefix ? 2 : 0, path))
-            bmp = picture_load(path, ICON_PX, kOrder[i].crop);
+            bmp = picture_load_sharp(path, ICON_PX, kOrder[i].crop, kOrder[i].min_side);
     }
     return bmp;
 }

@@ -110,7 +110,8 @@ static void build_panel(const View *v, Screen *s, int g)
         const Item *it = &v->list->items[m->idx[g][k]];
         BOOL dir = lstrcmpW(it->kind, L"<DIR>") == 0;
         BOOL sel = active && k == m->pos;
-        int fg = sel ? BLACK : (dir ? WHITE : BCYAN), bg = sel ? CYAN : BLUE;
+        /* Щёлкнули — строка на миг вспыхивает жёлтым, как выбор в Norton Commander. */
+        int fg = sel ? BLACK : (dir ? WHITE : BCYAN), bg = sel ? (pulse_level(v, HIT_ITEM, g, k) ? YELLOW : CYAN) : BLUE;
         put(s, row, x + 1, it->name, name_w, fg, bg);
         put(s, row, x + 1 + name_w, L"│", 1, sel ? BLACK : BCYAN, bg);
         put_center(s, row, x + 2 + name_w, it->kind, KIND_W, fg, bg);
@@ -192,7 +193,7 @@ static void build_results(const View *v, Screen *s)
         }
         BOOL sel = i == sr->sel;
         int fg = sel ? BLACK : windows ? LGREEN : r->kind == ROW_CALC ? YELLOW : r->folder ? WHITE : BCYAN;
-        int bg = sel ? CYAN : BLUE;
+        int bg = sel ? (pulse_level(v, HIT_ROW, 0, i) ? YELLOW : CYAN) : BLUE;
         put(s, row, 1, r->name, RES_NAME_W, fg, bg);
         put(s, row, 1 + RES_NAME_W, L"│", 1, sel ? BLACK : BCYAN, bg);
         /* длинный путь — показываем его конец: «…\Documents\projects» */

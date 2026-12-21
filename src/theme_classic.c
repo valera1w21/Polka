@@ -151,11 +151,19 @@ static RECT settings_button(const View *v)
     return r;
 }
 
-static void button(const View *v, HDC dc, RECT r, const wchar_t *text)
+/* Кнопка 95-го; нажатая — «вдавлена», и надпись съезжает на точку, как в настоящей. */
+static void button_pressed(const View *v, HDC dc, RECT r, const wchar_t *text, BOOL pressed)
 {
     fill_rect(dc, &r, C_FACE);
-    bevel(v, dc, r, TRUE);
+    bevel(v, dc, r, !pressed);
+    if (pressed)
+        OffsetRect(&r, px(v, 1), px(v, 1));
     text_out(dc, v->font[F_BOLD], C_TEXT, text, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+}
+
+static void button(const View *v, HDC dc, RECT r, const wchar_t *text)
+{
+    button_pressed(v, dc, r, text, FALSE);
 }
 
 static void paint_box(const View *v, HDC dc, int g)
@@ -184,7 +192,13 @@ static void paint_box(const View *v, HDC dc, int g)
     for (int k = first; k < m->count[g] && k < first + rows * PER_ROW; k++) {
         const Item *it = &v->list->items[m->idx[g][k]];
         int x = c.left + (k % PER_ROW) * cw, y = c.top + (k / PER_ROW - m->scroll[g]) * ch;
-        classic_icon(v, dc, it, x + (cw - 32) / 2, y + px(v, 4));
+        /* Щёлкнули — значок на миг «вдавлен» в рамку, как кнопка 95-го. */
+        int flash = pulse_level(v, HIT_ITEM, g, k);
+        if (flash) {
+            RECT well = { x + (cw - 32) / 2 - px(v, 3), y + px(v, 1), x + (cw - 32) / 2 + 32 + px(v, 3), y + px(v, 4) + 32 + px(v, 3) };
+            bevel(v, dc, well, FALSE);
+        }
+        classic_icon(v, dc, it, x + (cw - 32) / 2 + (flash ? px(v, 1) : 0), y + px(v, 4) + (flash ? px(v, 1) : 0));
         RECT label = { x + px(v, 3), y + px(v, 4) + 32 + px(v, 3), x + cw - px(v, 3), y + ch - px(v, 2) };
         RECT need = label;
         SelectObject(dc, v->font[F_TEXT]);
@@ -287,7 +301,7 @@ static void paint_results(const View *v, HDC dc)
             GetTextExtentPoint32W(dc, row->name, lstrlenW(row->name), &size);
             RECT hl = { name.left - px(v, 2), r.top + px(v, 2), name.left + size.cx + px(v, 2), r.bottom - px(v, 2) };
             if (hl.right > name.right) hl.right = name.right;
-            fill_rect(dc, &hl, C_NAVY);
+            fill_rect(dc, &hl, pulse_level(v, HIT_ROW, 0, i) ? C_TEAL : C_NAVY);
             DrawFocusRect(dc, &hl);
         }
         text_out(dc, v->font[F_TEXT], sel ? C_WHITE : C_TEXT, row->name, &name, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
@@ -319,8 +333,8 @@ static void paint_(const View *v, HDC dc, const RECT *rc)
     fill_rect(dc, &title, C_NAVY);
     RECT tt = { title.left + px(v, 6), title.top, title.right, title.bottom };
     text_out(dc, v->font[F_BOLD], C_WHITE, L"Полка", &tt, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-    button(v, dc, settings_button(v), L"Настройки");
-    button(v, dc, view_button(v), L"Вид (F2)");
+    button_pressed(v, dc, settings_button(v), L"Настройки", pulse_level(v, HIT_SETTINGS, 0, 0) > 0);
+    button_pressed(v, dc, view_button(v), L"Вид (F2)", pulse_level(v, HIT_VIEW, 0, 0) > 0);
     button(v, dc, close_button(v), L"×");
 
     RECT label = { px(v, MARGIN), px(v, SEARCH_Y), px(v, MARGIN + 50), px(v, SEARCH_Y + SEARCH_H) };

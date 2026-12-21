@@ -11,6 +11,20 @@ HFONT make_font(int pixel_height, int weight, const wchar_t *face, DWORD quality
                        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, quality, DEFAULT_PITCH, face);
 }
 
+COLORREF mix_color(COLORREF a, COLORREF b, int level)
+{
+    int k = level < 0 ? 0 : level > 255 ? 255 : level;
+    return RGB((GetRValue(a) * (255 - k) + GetRValue(b) * k) / 255,
+               (GetGValue(a) * (255 - k) + GetGValue(b) * k) / 255,
+               (GetBValue(a) * (255 - k) + GetBValue(b) * k) / 255);
+}
+
+int pulse_level(const View *v, HitKind kind, int pane, int pos)
+{
+    const Pulse *p = &v->pulse;
+    return (p->level > 0 && p->kind == kind && p->pane == pane && p->pos == pos) ? p->level : 0;
+}
+
 void fill_rect(HDC dc, const RECT *r, COLORREF color)
 {
     HBRUSH brush = CreateSolidBrush(color);
