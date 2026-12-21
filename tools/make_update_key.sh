@@ -11,8 +11,11 @@ SECRET="${USERPROFILE:-$HOME}/polka-update-key.pem"
 if [ -f "$SECRET" ]; then
     echo "Ключ уже есть: $SECRET"
     echo "Если создать новый, СТАРЫЕ Полки не примут обновления — их придётся один раз скачать руками."
-    read -r -p "Всё равно создать новый? (да/нет) " answer
-    [ "$answer" = "да" ] || { echo "Ничего не менял."; exit 0; }
+    read -r -p "Всё равно создать новый? (y = да, n = нет) " answer
+    case "$answer" in
+        y|Y|yes|д|Д|да|Да|н|Н) ;;      # «н» — это «y» в русской раскладке
+        *) echo "Ничего не менял."; exit 0 ;;
+    esac
 fi
 
 openssl ecparam -name prime256v1 -genkey -noout -out "$SECRET"
