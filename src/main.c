@@ -115,6 +115,7 @@ typedef struct {
     BOOL        update_manual;        /* проверку запустили из меню — сказать результат */
     BOOL        balloon_is_update;    /* последняя подсказка у часов — про обновление */
     int         after;                /* AFTER_*: что сделать, когда вспышка погаснет */
+    int         unhidden_note;        /* сколько значков только что вернули (для окна настроек) */
     int         after_item;           /* номер в app.items */
     Row         after_row;            /* копия строки поиска (поиск может перестроиться) */
     int         search_dir_count;
@@ -993,7 +994,7 @@ static const wchar_t *const kCornerNames[] = {
     L"Выключен", L"Левый верхний", L"Правый верхний", L"Левый нижний", L"Правый нижний",
 };
 static const wchar_t *const kSizeNames[] = { L"Маленькие", L"Обычные", L"Крупные" };
-static const wchar_t *const kDelayNames[] = { L"Быстро", L"Обычно", L"Медленно" };
+static const wchar_t *const kDelayNames[] = { L"0,2 сек — быстро", L"0,3 сек — обычно", L"0,6 сек — медленно" };
 static const int kDelayTicks[] = { 2, 3, 6 };        /* по 100 мс */
 
 static void add_row(SettingRows *r, int id, SettingKind kind, const wchar_t *label, const wchar_t *value, BOOL on)
@@ -1030,11 +1031,20 @@ static void build_settings(SettingRows *r)
     add_row(r, SID_HOTKEY, SR_CHOICE, L"Горячая клавиша", text, FALSE);
     add_row(r, SID_CORNER, SR_CHOICE, L"Угол экрана", kCornerNames[app.corner_setting], FALSE);
     DWORD delay = settings_get(SET_CORNER_DELAY, 1);
-    add_row(r, SID_CORNER_DELAY, SR_CHOICE, L"Задержка в углу", kDelayNames[delay < 3 ? delay : 1], FALSE);
+    add_row(r, SID_CORNER_DELAY, SR_CHOICE, L"Сколько держать мышь в углу", kDelayNames[delay < 3 ? delay : 1], FALSE);
 
     add_row(r, 0, SR_HEADER, L"Рабочий стол", NULL, FALSE);
     add_row(r, SID_HIDE_ICONS, SR_TOGGLE, L"Прятать значки на столе", NULL, settings_get(SET_HIDE_ICONS, 1) != 0);
-    add_row(r, SID_UNHIDE, SR_BUTTON, L"Вернуть убранные значки", NULL, FALSE);
+    /* Del на полке убирает значок с полки (с рабочего стола он не удаляется).
+       Эта кнопка возвращает все такие значки обратно. */
+    int hidden = items_hidden_count();
+    if (app.unhidden_note > 0)
+        StringCchPrintfW(text, ARRAYSIZE(text), L"вернула: %d", app.unhidden_note);
+    else if (hidden > 0)
+        StringCchPrintfW(text, ARRAYSIZE(text), L"убрано: %d", hidden);
+    else
+        StringCchCopyW(text, ARRAYSIZE(text), L"нечего — ничего не убирали (Del)");
+    add_row(r, SID_UNHIDE, SR_BUTTON, L"Вернуть значки, убранные с полки", text, FALSE);
     add_row(r, SID_DESKTOP_FOLDER, SR_BUTTON, L"Открыть папку рабочего стола", NULL, FALSE);
 
     add_row(r, 0, SR_HEADER, L"Поиск", NULL, FALSE);
@@ -1073,6 +1083,7 @@ static void settings_refresh(void)
 static void settings_open(void)
 {
     static SettingRows rows;
+    app.unhidden_note = 0;
     build_settings(&rows);
     settings_window_show(app.inst, app.hwnd, WM_APP_SETTINGS, app.view.dpi, app.theme_index, &rows);
 }
@@ -1136,7 +1147,12 @@ static void on_setting(int id, int step)
         apply_preferences();
         break;
     case SID_HIDE_ICONS:     do_command(ID_HIDE_ICONS, NULL, -1); break;
-    case SID_UNHIDE:         do_command(ID_UNHIDE, NULL, -1); break;
+    case SID_UNHIDE:
+        app.unhidden_note = items_hidden_count();
+        do_command(ID_UNHIDE, NULL, -1);
+        items_scan(&app.items);              /* сразу, даже если полка закрыта */
+        rebuild();
+        break;
     case SID_DESKTOP_FOLDER: do_command(ID_DESKTOP_FOLDER, NULL, -1); break;
     case SID_CALC:
         toggle_setting(SET_SEARCH_CALC, 1);

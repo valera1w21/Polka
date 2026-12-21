@@ -47,3 +47,4 @@ void  items_pin(const wchar_t *path, int group);
 /* Убрать значок с полки: свой — забыть, остальные — спрятать (файл не трогается). */
 void  items_remove(const Item *item);
 void  items_unhide_all(void);
+int   items_hidden_count(void);              /* сколько значков убрано с полки (Del) */

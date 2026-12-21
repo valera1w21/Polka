@@ -317,3 +317,17 @@ void items_unhide_all(void)
 {
     settings_sub_clear(SUB_HIDDEN);
 }
+
+static void count_one(const wchar_t *name, DWORD value, void *ctx)
+{
+    (void)name;
+    if (value)
+        (*(int *)ctx)++;
+}
+
+int items_hidden_count(void)
+{
+    int n = 0;
+    settings_sub_enum(SUB_HIDDEN, count_one, &n);
+    return n;
+}
