@@ -20,7 +20,7 @@ typedef struct {
     wchar_t version[32];        /* «1.3.0» (без буквы v) */
     wchar_t notes[2048];        /* что нового — текст из тега */
     wchar_t exe_url[512];
-    wchar_t sig_url[512];
+    wchar_t sig_url[512];       /* Polka.exe.sig2 — подпись exe вместе с номером версии */
 } UpdateInfo;
 
 enum {
@@ -45,6 +45,10 @@ int update_compare(const wchar_t *a, const wchar_t *b);
 /* Проверить подпись ECDSA P-256 (SHA-256) — pub: X‖Y, sig: r‖s, по 64 байта. */
 BOOL update_verify(const BYTE *data, DWORD size, const BYTE sig[64], const BYTE pub[64]);
 
+/* То же, но подписан exe вместе с номером версии («\nPOLKA-VERSION:1.3.0»
+   дописано в конец): старый подписанный exe не выдать за новую версию. */
+BOOL update_verify_version(const BYTE *exe, DWORD size, const wchar_t *version, const BYTE sig[64], const BYTE pub[64]);
+
 /* Открытый ключ из ресурса программы (res/update-key.txt, 128 hex-знаков).
    FALSE — ключ ещё не создан (файл-заглушка). */
 BOOL update_public_key(BYTE pub[64]);
@@ -54,7 +58,7 @@ void update_cleanup_old(void);
 
 /* Проверить подпись скачанного exe и поставить его вместо нашего
    (Polka.exe → Polka.old.exe, новый → Polka.exe). NULL — получилось, иначе текст ошибки. */
-const wchar_t *update_apply(BYTE *exe, DWORD exe_size, const BYTE *sig, DWORD sig_size);
+const wchar_t *update_apply(BYTE *exe, DWORD exe_size, const wchar_t *version, const BYTE *sig, DWORD sig_size);
 
 /* Разбор ответа GitHub (вынесено отдельно — для проверок). */
 BOOL update_parse_release(const char *json, UpdateInfo *out);

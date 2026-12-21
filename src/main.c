@@ -14,7 +14,6 @@
 #include <shobjidl.h>
 #include <commdlg.h>
 #include <commctrl.h>
-#include <dwmapi.h>
 #include <strsafe.h>
 #include "groups.h"
 #include "items.h"
@@ -31,6 +30,7 @@
 #include "version.h"
 #include "settings_window.h"
 #include "steam.h"
+#include "sysdll.h"
 
 #define APP_NAME     L"Полка"
 #define WINDOW_CLASS L"Polka.Shelf"
@@ -353,7 +353,7 @@ static void place_window(void)
     SetWindowPos(app.hwnd, HWND_TOPMOST, x, y, size.cx, size.cy, app.visible ? SWP_SHOWWINDOW : 0);
 
     DWORD corners = app.view.theme == &THEME_MAIN ? 2 : 1;  /* DWMWCP_ROUND / DONOTROUND, Windows 11 */
-    DwmSetWindowAttribute(app.hwnd, 33, &corners, sizeof corners);
+    sys_dwm_set_attribute(app.hwnd, 33, &corners, sizeof corners);
 }
 
 static void set_theme(int index)
@@ -1741,6 +1741,12 @@ static void init_view(void)
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
 {
     (void)prev; (void)show;
+    /* DLL — только из System32. Если Polka.exe лежит, например, в Загрузках, а рядом
+       кто-то положил свою winhttp.dll, она не подхватится. Это для DLL, которые
+       грузятся по ходу работы; для тех, что нужны сразу при запуске, то же самое
+       говорит флаг сборки --dependent-load-flag (build.bat). */
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+    SetDllDirectoryW(L"");
     BOOL updated = cmd && wcsstr(cmd, L"--updated") != NULL;
 
     HANDLE mutex = CreateMutexW(NULL, TRUE, MUTEX_NAME);

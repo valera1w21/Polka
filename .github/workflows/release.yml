@@ -1,36 +1,64 @@
-# Выпуск новой версии Полки.
-# Срабатывает, когда на GitHub приходит тег вида v1.3.0 (tools/release.sh).
-# Собирает Polka.exe, подписывает секретным ключом POLKA_SIGN_KEY и выкладывает
-# в Releases. Описание выпуска = текст тега — его Полка покажет в окне «Что нового».
+# Выпуск новой версии Полки — срабатывает на тег вида v1.3.0 (tools/release.sh).
+#
+# Два отдельных шага на разных машинах:
+#   build — собирает Polka.exe. Секретного ключа тут нет вообще.
+#   sign  — на чистой машине подписывает готовый exe (только openssl, без
+#           сторонних пакетов) и выкладывает выпуск. Описание = текст тега.
+# Чужие действия закреплены по точному коммиту, пакеты — по хэшу: подменить
+# их тихо не получится.
 name: Выпуск
 
 on:
   push:
     tags: ['v*']
 
-permissions:
-  contents: write   # чтобы создать выпуск
+permissions: {}
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
         with:
           python-version: '3.12'
 
-      - name: Zig и подпись
-        run: pip install ziglang==0.17.1 cryptography
+      - name: Zig
+        run: python -m pip install --require-hashes -r tools/requirements-build.txt
 
       - name: Сборка
-        run: bash tools/build_release.sh "${GITHUB_REF_NAME#v}"
+        run: PYTHON=python bash tools/build_release.sh "${GITHUB_REF_NAME#v}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: polka-unsigned
+          path: build/Polka.exe
+          retention-days: 1
+
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # чтобы создать выпуск
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: polka-unsigned
+          path: build
 
       - name: Подпись
         env:
           POLKA_SIGN_KEY: ${{ secrets.POLKA_SIGN_KEY }}
-        run: python3 tools/sign.py build/Polka.exe
+        run: python3 tools/sign.py build/Polka.exe "${GITHUB_REF_NAME#v}"
 
       - name: Выпуск
         env:
@@ -39,5 +67,5 @@ jobs:
           # checkout приносит тег без текста — забираем его целиком, чтобы
           # в «Что нового» попал текст тега, а не сообщение коммита
           git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
-          gh release create "$GITHUB_REF_NAME" build/Polka.exe build/Polka.exe.sig \
+          gh release create "$GITHUB_REF_NAME" build/Polka.exe build/Polka.exe.sig build/Polka.exe.sig2 \
             --title "Полка ${GITHUB_REF_NAME#v}" --notes-from-tag

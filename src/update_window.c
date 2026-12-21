@@ -1,11 +1,11 @@
 #include <windows.h>
-#include <dwmapi.h>
 #include <strsafe.h>
 #include "update_window.h"
 #include "version.h"
 #include "vga_font.h"
 #include "smooth.h"
 #include "ui.h"
+#include "sysdll.h"
 
 /* ================= Общее: состояние, тексты, кнопки ================= */
 
@@ -449,7 +449,7 @@ static void apply_style(int style)
     if (!w.hwnd)
         return;
     DWORD corners = style == UW_STYLE_MAIN ? 2 /* скруглить */ : 1 /* прямые, как в 95 и DOS */;
-    DwmSetWindowAttribute(w.hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corners, sizeof corners);
+    sys_dwm_set_attribute(w.hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corners, sizeof corners);
     SIZE s = window_size();
     SetWindowPos(w.hwnd, NULL, (work.left + work.right - s.cx) / 2, (work.top + work.bottom - s.cy) / 2,
                  s.cx, s.cy, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -589,7 +589,7 @@ void update_window_show(HINSTANCE inst, HWND owner, UINT msg, const UpdateInfo *
         if (!w.hwnd)
             return;
         BOOL dark = TRUE;
-        DwmSetWindowAttribute(w.hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
+        sys_dwm_set_attribute(w.hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
     }
     apply_style(style);
     ShowWindow(w.hwnd, SW_SHOW);

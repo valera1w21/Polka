@@ -26,8 +26,10 @@ echo >> res/update-key.txt
 if command -v clip.exe >/dev/null 2>&1; then
     clip.exe < "$SECRET"
     copied="Секретный ключ уже в буфере обмена."
+    have_clip=1
 else
     copied="Скопируй содержимое $SECRET целиком."
+    have_clip=0
 fi
 cat <<MSG
 
@@ -41,3 +43,12 @@ cat <<MSG
      $copied
   2. git add res/update-key.txt && git commit -m "Ключ для обновлений" && git push
 MSG
+
+# Секрет в буфере обмена — лишний риск: его увидит любая программа, а журнал
+# буфера (Win+V) может его запомнить. Поэтому после вставки буфер чистим.
+if [ "$have_clip" = 1 ]; then
+    echo
+    read -r -p "Вставил секрет в GitHub? Нажми Enter — очищу буфер обмена. " _
+    printf ' ' | clip.exe
+    echo "Буфер очищен. Если включён журнал буфера (Win+V) — удали там эту запись."
+fi

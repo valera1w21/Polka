@@ -1,11 +1,11 @@
 #include <windows.h>
-#include <dwmapi.h>
 #include <strsafe.h>
 #include "settings_window.h"
 #include "version.h"
 #include "smooth.h"
 #include "ui.h"
 #include "vga_font.h"
+#include "sysdll.h"
 
 /* Куда попала мышь в строке. */
 enum { P_NONE, P_ROW, P_LEFT, P_RIGHT, P_CLOSE };
@@ -574,7 +574,7 @@ static void apply_style(int style)
     if (!s.hwnd)
         return;
     DWORD corners = style == UI_STYLE_MAIN ? 2 : 1;   /* скруглить только основной вид */
-    DwmSetWindowAttribute(s.hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corners, sizeof corners);
+    sys_dwm_set_attribute(s.hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corners, sizeof corners);
     RECT work;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     SIZE z = window_size();
@@ -745,7 +745,7 @@ void settings_window_show(HINSTANCE inst, HWND owner, UINT msg, int dpi, int sty
         if (!s.hwnd)
             return;
         BOOL dark = TRUE;
-        DwmSetWindowAttribute(s.hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
+        sys_dwm_set_attribute(s.hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
     }
     if (s.sel < 0)
         move(1);

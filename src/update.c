@@ -6,9 +6,86 @@
 #include <string.h>
 #include "update.h"
 #include "version.h"
+#include "sysdll.h"
 
 #define MAX_EXE_BYTES  (32u * 1024 * 1024)   /* больше Полка весить не может */
 #define MAX_JSON_BYTES (512u * 1024)
+
+
+/* ---------- winhttp и bcrypt — только из System32 ----------
+   Они не из «известных» DLL Windows, поэтому грузим их сами (sysdll.c), чтобы
+   чужая winhttp.dll рядом с Polka.exe не подхватилась. Ниже имена функций
+   подменены указателями: код вызывает WinHttpOpen(...) как обычно. */
+static __typeof__(WinHttpCloseHandle) *p_WinHttpCloseHandle;
+static __typeof__(WinHttpConnect) *p_WinHttpConnect;
+static __typeof__(WinHttpCrackUrl) *p_WinHttpCrackUrl;
+static __typeof__(WinHttpOpen) *p_WinHttpOpen;
+static __typeof__(WinHttpOpenRequest) *p_WinHttpOpenRequest;
+static __typeof__(WinHttpQueryDataAvailable) *p_WinHttpQueryDataAvailable;
+static __typeof__(WinHttpQueryHeaders) *p_WinHttpQueryHeaders;
+static __typeof__(WinHttpReadData) *p_WinHttpReadData;
+static __typeof__(WinHttpReceiveResponse) *p_WinHttpReceiveResponse;
+static __typeof__(WinHttpSendRequest) *p_WinHttpSendRequest;
+static __typeof__(WinHttpSetTimeouts) *p_WinHttpSetTimeouts;
+static __typeof__(BCryptCloseAlgorithmProvider) *p_BCryptCloseAlgorithmProvider;
+static __typeof__(BCryptCreateHash) *p_BCryptCreateHash;
+static __typeof__(BCryptDestroyHash) *p_BCryptDestroyHash;
+static __typeof__(BCryptDestroyKey) *p_BCryptDestroyKey;
+static __typeof__(BCryptFinishHash) *p_BCryptFinishHash;
+static __typeof__(BCryptHashData) *p_BCryptHashData;
+static __typeof__(BCryptImportKeyPair) *p_BCryptImportKeyPair;
+static __typeof__(BCryptOpenAlgorithmProvider) *p_BCryptOpenAlgorithmProvider;
+static __typeof__(BCryptVerifySignature) *p_BCryptVerifySignature;
+
+static BOOL load_dlls(void)
+{
+    static int state;                   /* 0 — не пробовали, 1 — есть, -1 — нет */
+    if (state)
+        return state > 0;
+    state = 1;
+    if (!(p_WinHttpCloseHandle = (__typeof__(WinHttpCloseHandle) *)sysdll_proc(L"winhttp.dll", "WinHttpCloseHandle"))) state = -1;
+    if (!(p_WinHttpConnect = (__typeof__(WinHttpConnect) *)sysdll_proc(L"winhttp.dll", "WinHttpConnect"))) state = -1;
+    if (!(p_WinHttpCrackUrl = (__typeof__(WinHttpCrackUrl) *)sysdll_proc(L"winhttp.dll", "WinHttpCrackUrl"))) state = -1;
+    if (!(p_WinHttpOpen = (__typeof__(WinHttpOpen) *)sysdll_proc(L"winhttp.dll", "WinHttpOpen"))) state = -1;
+    if (!(p_WinHttpOpenRequest = (__typeof__(WinHttpOpenRequest) *)sysdll_proc(L"winhttp.dll", "WinHttpOpenRequest"))) state = -1;
+    if (!(p_WinHttpQueryDataAvailable = (__typeof__(WinHttpQueryDataAvailable) *)sysdll_proc(L"winhttp.dll", "WinHttpQueryDataAvailable"))) state = -1;
+    if (!(p_WinHttpQueryHeaders = (__typeof__(WinHttpQueryHeaders) *)sysdll_proc(L"winhttp.dll", "WinHttpQueryHeaders"))) state = -1;
+    if (!(p_WinHttpReadData = (__typeof__(WinHttpReadData) *)sysdll_proc(L"winhttp.dll", "WinHttpReadData"))) state = -1;
+    if (!(p_WinHttpReceiveResponse = (__typeof__(WinHttpReceiveResponse) *)sysdll_proc(L"winhttp.dll", "WinHttpReceiveResponse"))) state = -1;
+    if (!(p_WinHttpSendRequest = (__typeof__(WinHttpSendRequest) *)sysdll_proc(L"winhttp.dll", "WinHttpSendRequest"))) state = -1;
+    if (!(p_WinHttpSetTimeouts = (__typeof__(WinHttpSetTimeouts) *)sysdll_proc(L"winhttp.dll", "WinHttpSetTimeouts"))) state = -1;
+    if (!(p_BCryptCloseAlgorithmProvider = (__typeof__(BCryptCloseAlgorithmProvider) *)sysdll_proc(L"bcrypt.dll", "BCryptCloseAlgorithmProvider"))) state = -1;
+    if (!(p_BCryptCreateHash = (__typeof__(BCryptCreateHash) *)sysdll_proc(L"bcrypt.dll", "BCryptCreateHash"))) state = -1;
+    if (!(p_BCryptDestroyHash = (__typeof__(BCryptDestroyHash) *)sysdll_proc(L"bcrypt.dll", "BCryptDestroyHash"))) state = -1;
+    if (!(p_BCryptDestroyKey = (__typeof__(BCryptDestroyKey) *)sysdll_proc(L"bcrypt.dll", "BCryptDestroyKey"))) state = -1;
+    if (!(p_BCryptFinishHash = (__typeof__(BCryptFinishHash) *)sysdll_proc(L"bcrypt.dll", "BCryptFinishHash"))) state = -1;
+    if (!(p_BCryptHashData = (__typeof__(BCryptHashData) *)sysdll_proc(L"bcrypt.dll", "BCryptHashData"))) state = -1;
+    if (!(p_BCryptImportKeyPair = (__typeof__(BCryptImportKeyPair) *)sysdll_proc(L"bcrypt.dll", "BCryptImportKeyPair"))) state = -1;
+    if (!(p_BCryptOpenAlgorithmProvider = (__typeof__(BCryptOpenAlgorithmProvider) *)sysdll_proc(L"bcrypt.dll", "BCryptOpenAlgorithmProvider"))) state = -1;
+    if (!(p_BCryptVerifySignature = (__typeof__(BCryptVerifySignature) *)sysdll_proc(L"bcrypt.dll", "BCryptVerifySignature"))) state = -1;
+    return state > 0;
+}
+
+#define WinHttpCloseHandle p_WinHttpCloseHandle
+#define WinHttpConnect p_WinHttpConnect
+#define WinHttpCrackUrl p_WinHttpCrackUrl
+#define WinHttpOpen p_WinHttpOpen
+#define WinHttpOpenRequest p_WinHttpOpenRequest
+#define WinHttpQueryDataAvailable p_WinHttpQueryDataAvailable
+#define WinHttpQueryHeaders p_WinHttpQueryHeaders
+#define WinHttpReadData p_WinHttpReadData
+#define WinHttpReceiveResponse p_WinHttpReceiveResponse
+#define WinHttpSendRequest p_WinHttpSendRequest
+#define WinHttpSetTimeouts p_WinHttpSetTimeouts
+#define BCryptCloseAlgorithmProvider p_BCryptCloseAlgorithmProvider
+#define BCryptCreateHash p_BCryptCreateHash
+#define BCryptDestroyHash p_BCryptDestroyHash
+#define BCryptDestroyKey p_BCryptDestroyKey
+#define BCryptFinishHash p_BCryptFinishHash
+#define BCryptHashData p_BCryptHashData
+#define BCryptImportKeyPair p_BCryptImportKeyPair
+#define BCryptOpenAlgorithmProvider p_BCryptOpenAlgorithmProvider
+#define BCryptVerifySignature p_BCryptVerifySignature
 
 static volatile LONG g_busy;
 
@@ -148,7 +225,7 @@ BOOL update_parse_release(const char *json, UpdateInfo *out)
         if (!v || *v != '"')
             continue;
         read_string(v, url, 512);
-        if (ends_with(url, L"/Polka.exe.sig"))
+        if (ends_with(url, L"/Polka.exe.sig2"))
             StringCchCopyW(out->sig_url, 512, url);
         else if (ends_with(url, L"/Polka.exe"))
             StringCchCopyW(out->exe_url, 512, url);
@@ -181,16 +258,26 @@ BOOL update_public_key(BYTE pub[64])
     return got == 64;
 }
 
-BOOL update_verify(const BYTE *data, DWORD size, const BYTE sig[64], const BYTE pub[64])
+#define VERSION_SUFFIX "\nPOLKA-VERSION:"    /* то же, что в tools/sign.py */
+
+/* Подпись над сообщением из двух кусков: data и (необязательно) tail. */
+static BOOL verify_parts(const BYTE *data, DWORD size, const BYTE *tail, DWORD tail_size,
+                         const BYTE sig[64], const BYTE pub[64])
 {
     BCRYPT_ALG_HANDLE sha = NULL, ecdsa = NULL;
+    BCRYPT_HASH_HANDLE hash_handle = NULL;
     BCRYPT_KEY_HANDLE key = NULL;
     BYTE hash[32];
     BYTE blob[sizeof(BCRYPT_ECCKEY_BLOB) + 64];
     BOOL ok = FALSE;
 
+    if (!load_dlls())
+        return FALSE;
     if (BCryptOpenAlgorithmProvider(&sha, BCRYPT_SHA256_ALGORITHM, NULL, 0) != 0 ||
-        BCryptHash(sha, NULL, 0, (PUCHAR)data, size, hash, sizeof hash) != 0)
+        BCryptCreateHash(sha, &hash_handle, NULL, 0, NULL, 0, 0) != 0 ||
+        BCryptHashData(hash_handle, (PUCHAR)data, size, 0) != 0 ||
+        (tail_size && BCryptHashData(hash_handle, (PUCHAR)tail, tail_size, 0) != 0) ||
+        BCryptFinishHash(hash_handle, hash, sizeof hash, 0) != 0)
         goto done;
 
     BCRYPT_ECCKEY_BLOB *head = (BCRYPT_ECCKEY_BLOB *)blob;
@@ -205,8 +292,28 @@ BOOL update_verify(const BYTE *data, DWORD size, const BYTE sig[64], const BYTE 
 done:
     if (key) BCryptDestroyKey(key);
     if (ecdsa) BCryptCloseAlgorithmProvider(ecdsa, 0);
+    if (hash_handle) BCryptDestroyHash(hash_handle);
     if (sha) BCryptCloseAlgorithmProvider(sha, 0);
     return ok;
+}
+
+BOOL update_verify(const BYTE *data, DWORD size, const BYTE sig[64], const BYTE pub[64])
+{
+    return verify_parts(data, size, NULL, 0, sig, pub);
+}
+
+BOOL update_verify_version(const BYTE *exe, DWORD size, const wchar_t *version, const BYTE sig[64], const BYTE pub[64])
+{
+    char tail[64];
+    int n = 0;
+    /* Версия — только цифры и точки (как её пропускает сборка). */
+    for (const wchar_t *c = version; *c; c++)
+        if (!((*c >= L'0' && *c <= L'9') || *c == L'.'))
+            return FALSE;
+    if (FAILED(StringCchPrintfA(tail, sizeof tail, "%s%ls", VERSION_SUFFIX, version)))
+        return FALSE;
+    n = lstrlenA(tail);
+    return verify_parts(exe, size, (const BYTE *)tail, (DWORD)n, sig, pub);
 }
 
 /* ---------- Скачивание ---------- */
@@ -231,6 +338,10 @@ static BYTE *http_get(const wchar_t *url, DWORD limit, DWORD *size, BOOL json, c
     DWORD got = 0, total = 0, status = 0, len = sizeof status;
     *size = 0;
     *error = L"Нет связи с GitHub. Проверь интернет.";
+    if (!load_dlls()) {
+        *error = L"В Windows не нашлась winhttp.dll — обновляться нечем.";
+        return NULL;
+    }
 
     if (!WinHttpCrackUrl(url, 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS) {
         *error = L"Странный адрес обновления — не https.";
@@ -331,7 +442,7 @@ static DWORD WINAPI check_worker(void *param)
 
     if (json && info) {
         if (!update_parse_release((const char *)json, info)) {
-            lp = (LPARAM)L"В последнем выпуске на GitHub нет Polka.exe с подписью.";
+            lp = (LPARAM)L"В последнем выпуске на GitHub нет Polka.exe с подписью (Polka.exe.sig2).";
         } else if (update_compare(info->version, POLKA_VERSION) > 0) {
             result = UPDATE_AVAILABLE;
             lp = (LPARAM)info;
@@ -363,7 +474,7 @@ static void sibling(wchar_t out[MAX_PATH], const wchar_t *tail)
 }
 
 /* Проверить подпись и поставить новый exe на место нашего. */
-const wchar_t *update_apply(BYTE *exe, DWORD exe_size, const BYTE *sig, DWORD sig_size)
+const wchar_t *update_apply(BYTE *exe, DWORD exe_size, const wchar_t *version, const BYTE *sig, DWORD sig_size)
 {
     wchar_t self[MAX_PATH], fresh[MAX_PATH], old[MAX_PATH];
     BYTE pub[64];
@@ -371,7 +482,7 @@ const wchar_t *update_apply(BYTE *exe, DWORD exe_size, const BYTE *sig, DWORD si
     if (!update_public_key(pub))
         return L"В этой Полке нет ключа подписи — обновлять вслепую не буду.";
     /* Главное место: файл должен быть подписан твоим ключом. Иначе — мимо. */
-    if (sig_size != 64 || !update_verify(exe, exe_size, sig, pub))
+    if (sig_size != 64 || !update_verify_version(exe, exe_size, version, sig, pub))
         return L"Подпись не сошлась! Файл с GitHub не твой или испорчен — ничего не менял.";
 
     /* Работающий exe Windows удалить не даёт, а переименовать — даёт.
@@ -418,7 +529,7 @@ static const wchar_t *install(Job *job)
         return error;
     }
     PostMessageW(job->hwnd, job->msg, 97, 0);
-    error = update_apply(exe, exe_size, sig, sig_size);
+    error = update_apply(exe, exe_size, job->info.version, sig, sig_size);
     free(exe);
     free(sig);
     if (!error)

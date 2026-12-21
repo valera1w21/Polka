@@ -3,6 +3,7 @@
 #include <wincodec.h>
 #include <stdlib.h>
 #include "picture.h"
+#include "sysdll.h"
 
 static HBITMAP load(const wchar_t *path, int size, BOOL crop_square, int min_side);
 
@@ -208,7 +209,7 @@ void picture_draw(HDC dc, HBITMAP bmp, int x, int y, int w, int h)
     HGDIOBJ old = SelectObject(mem, bmp);
     BLENDFUNCTION blend = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
     SetStretchBltMode(dc, HALFTONE);
-    AlphaBlend(dc, x, y, w, h, mem, 0, 0, info.bmWidth, info.bmHeight, blend);
+    sys_alpha_blend(dc, x, y, w, h, mem, 0, 0, info.bmWidth, info.bmHeight, blend);
     SelectObject(mem, old);
     DeleteDC(mem);
 }
