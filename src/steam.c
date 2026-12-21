@@ -1,0 +1,275 @@
+#include <windows.h>
+#include <shellapi.h>
+#include <shlwapi.h>
+#include <strsafe.h>
+#include <wctype.h>
+#include <stdlib.h>
+#include <string.h>
+#include "steam.h"
+#include "groups.h"
+#include "picture.h"
+#include "settings.h"
+
+#define ICON_PX     48
+#define MAX_LIBS    16
+#define MAX_ICONS   1000
+
+/* Картинки игр грузятся один раз за запуск полки: декодировать сотню jpg
+   при каждом открытии было бы заметно. */
+static struct { unsigned appid; HBITMAP bmp; } g_icons[MAX_ICONS];
+static int g_icon_count;
+
+BOOL steam_vdf_value(const char *text, const char *key, char *out, size_t cap)
+{
+    char pattern[64];
+    if (FAILED(StringCchPrintfA(pattern, 64, "\"%s\"", key)))
+        return FALSE;
+    for (const char *p = text; (p = strstr(p, pattern)) != NULL; p += strlen(pattern)) {
+        /* Ключ должен стоять в начале строки (после пробелов), иначе это значение. */
+        const char *line = p;
+        while (line > text && (line[-1] == ' ' || line[-1] == '\t'))
+            line--;
+        if (line != text && line[-1] != '\n')
+            continue;
+        const char *q = p + strlen(pattern);
+        while (*q == ' ' || *q == '\t')
+            q++;
+        if (*q != '"')
+            continue;
+        q++;
+        size_t n = 0;
+        while (*q && *q != '"' && n + 1 < cap) {
+            if (q[0] == '\\' && q[1] == '\\')    /* в vdf путь записан как D:\\Games */
+                q++;
+            out[n++] = *q++;
+        }
+        out[n] = 0;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+BOOL steam_is_tool(const char *name, unsigned appid)
+{
+    static const char *const kTools[] = {
+        "Proton", "Steamworks", "Redistributable", "Steam Linux Runtime", "SteamVR",
+        "Dedicated Server", " SDK", "Steam Audio",
+    };
+    if (appid == 228980 || appid == 250820)   /* Common Redistributables, SteamVR */
+        return TRUE;
+    for (size_t i = 0; i < sizeof kTools / sizeof kTools[0]; i++)
+        if (strstr(name, kTools[i]))
+            return TRUE;
+    return FALSE;
+}
+
+static char *read_text(const wchar_t *path)
+{
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                           OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE)
+        return NULL;
+    DWORD size = GetFileSize(f, NULL), got = 0;
+    char *buf = (size != INVALID_FILE_SIZE && size < (4u << 20)) ? malloc(size + 1) : NULL;
+    if (buf && ReadFile(f, buf, size, &got, NULL))
+        buf[got] = 0;
+    else {
+        free(buf);
+        buf = NULL;
+    }
+    CloseHandle(f);
+    return buf;
+}
+
+static BOOL steam_root(wchar_t *out, size_t cap)
+{
+    DWORD size = (DWORD)(cap * sizeof(wchar_t));
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath",
+                     RRF_RT_REG_SZ, NULL, out, &size) != ERROR_SUCCESS)
+        return FALSE;
+    for (wchar_t *p = out; *p; p++)
+        if (*p == L'/')
+            *p = L'\\';
+    return TRUE;
+}
+
+/* Ищет в папке dir (и на уровень-два глубже — у Steam там бывают папки с хэшами)
+   картинку, имя которой начинается с prefix: «library_600x900», «header»...
+   hex40 — вместо префикса искать значок: имя из 40 шестнадцатеричных символов. */
+static BOOL find_image(const wchar_t *dir, const wchar_t *prefix, BOOL hex40, int depth, wchar_t *out)
+{
+    wchar_t pattern[MAX_PATH];
+    WIN32_FIND_DATAW fd;
+    BOOL found = FALSE;
+
+    if (FAILED(StringCchPrintfW(pattern, MAX_PATH, L"%s\\*", dir)))
+        return FALSE;
+    HANDLE h = FindFirstFileW(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return FALSE;
+    do {
+        const wchar_t *name = fd.cFileName;
+        if (name[0] == L'.')
+            continue;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (depth > 0 && SUCCEEDED(StringCchPrintfW(pattern, MAX_PATH, L"%s\\%s", dir, name)))
+                found = find_image(pattern, prefix, hex40, depth - 1, out);
+            continue;
+        }
+        const wchar_t *dot = wcsrchr(name, L'.');
+        if (!dot || (lstrcmpiW(dot, L".jpg") != 0 && lstrcmpiW(dot, L".png") != 0))
+            continue;
+        BOOL match;
+        if (hex40) {
+            match = dot - name == 40;
+            for (const wchar_t *c = name; match && c < dot; c++)
+                match = iswxdigit(*c);
+        } else {
+            match = StrCmpNIW(name, prefix, lstrlenW(prefix)) == 0;
+        }
+        if (match)
+            found = SUCCEEDED(StringCchPrintfW(out, MAX_PATH, L"%s\\%s", dir, name));
+    } while (!found && FindNextFileW(h, &fd));
+    FindClose(h);
+    return found;
+}
+
+/* Картинка игры из кэша библиотеки Steam (appcache\librarycache). По порядку:
+     1. значок игры:  <id>_icon.jpg  или  <id>\<40 hex>.jpg;
+     2. обложка:      <id>_library_600x900.jpg  или  <id>\...\library_600x900*.jpg;
+     3. шапка:        <id>_header.jpg, <id>_library_header.jpg  или такие же в <id>\...
+   Из обложки и шапки вырезается квадрат из середины — получается «фотка» игры.
+   Нет ничего — NULL (тогда в Классике будет джойстик). */
+static HBITMAP load_icon(const wchar_t *root, unsigned appid)
+{
+    static const struct { const wchar_t *flat; const wchar_t *prefix; BOOL crop; } kOrder[] = {
+        { L"icon",               NULL,               FALSE },
+        { L"library_600x900",    L"library_600x900", TRUE  },
+        { L"header",             L"header",          TRUE  },
+        { L"library_header",     L"library_header",  TRUE  },
+        { NULL,                  L"library_capsule", TRUE  },
+    };
+    wchar_t cache[MAX_PATH], dir[MAX_PATH], path[MAX_PATH];
+    HBITMAP bmp = NULL;
+
+    StringCchPrintfW(cache, MAX_PATH, L"%s\\appcache\\librarycache", root);
+    StringCchPrintfW(dir, MAX_PATH, L"%s\\%u", cache, appid);
+    for (size_t i = 0; i < ARRAYSIZE(kOrder) && !bmp; i++) {
+        if (kOrder[i].flat) {
+            StringCchPrintfW(path, MAX_PATH, L"%s\\%u_%s.jpg", cache, appid, kOrder[i].flat);
+            bmp = picture_load(path, ICON_PX, kOrder[i].crop);
+        }
+        if (!bmp && find_image(dir, kOrder[i].prefix, kOrder[i].prefix == NULL, kOrder[i].prefix ? 2 : 0, path))
+            bmp = picture_load(path, ICON_PX, kOrder[i].crop);
+    }
+    return bmp;
+}
+
+static HBITMAP cached_icon(const wchar_t *root, unsigned appid)
+{
+    for (int i = 0; i < g_icon_count; i++)
+        if (g_icons[i].appid == appid)
+            return g_icons[i].bmp;
+    HBITMAP bmp = load_icon(root, appid);
+    if (g_icon_count < MAX_ICONS) {          /* запоминаем и неудачу (NULL), чтобы не искать снова */
+        g_icons[g_icon_count].appid = appid;
+        g_icons[g_icon_count].bmp = bmp;
+        g_icon_count++;
+    }
+    return bmp;
+}
+
+static int library_folders(const wchar_t *root, wchar_t libs[][MAX_PATH], int cap)
+{
+    wchar_t path[MAX_PATH];
+    int n = 0;
+    StringCchCopyW(libs[n++], MAX_PATH, root);
+
+    StringCchPrintfW(path, MAX_PATH, L"%s\\steamapps\\libraryfolders.vdf", root);
+    char *text = read_text(path);
+    if (!text)
+        return n;
+    /* Каждая библиотека: "path"  "D:\\SteamLibrary". Ищем ключ раз за разом. */
+    for (const char *p = text; n < cap && (p = strstr(p, "\"path\"")) != NULL; p += 6) {
+        char value[MAX_PATH];
+        wchar_t wide[MAX_PATH];
+        if (!steam_vdf_value(p, "path", value, MAX_PATH) ||
+            !MultiByteToWideChar(CP_UTF8, 0, value, -1, wide, MAX_PATH))
+            continue;
+        BOOL dup = FALSE;
+        for (int i = 0; i < n; i++)
+            dup |= lstrcmpiW(libs[i], wide) == 0;
+        if (!dup)
+            StringCchCopyW(libs[n++], MAX_PATH, wide);
+    }
+    free(text);
+    return n;
+}
+
+static BOOL already_listed(const ItemList *list, unsigned appid)
+{
+    for (int i = 0; i < list->count; i++)
+        if (list->items[i].source == SRC_STEAM && list->items[i].steam_id == appid)
+            return TRUE;
+    return FALSE;
+}
+
+static void add_game(ItemList *list, const wchar_t *root, int steam_icon, const char *text)
+{
+    char id_s[16], name_s[256], flags_s[16];
+    if (!steam_vdf_value(text, "appid", id_s, sizeof id_s) ||
+        !steam_vdf_value(text, "name", name_s, sizeof name_s))
+        return;
+    unsigned appid = (unsigned)strtoul(id_s, NULL, 10);
+    unsigned flags = steam_vdf_value(text, "StateFlags", flags_s, sizeof flags_s)
+                         ? (unsigned)strtoul(flags_s, NULL, 10) : 4;
+    if (!(flags & 4) || steam_is_tool(name_s, appid) || already_listed(list, appid))
+        return;                               /* 4 = «полностью установлено» */
+
+    Item *item = items_push(list);
+    if (!item)
+        return;
+    StringCchPrintfW(item->path, MAX_PATH, L"steam://rungameid/%u", appid);
+    MultiByteToWideChar(CP_UTF8, 0, name_s, -1, item->name, 128);
+    StringCchCopyW(item->kind, 8, L"STEAM");
+    item->source = SRC_STEAM;
+    item->type = TYPE_GAME;
+    item->steam_id = appid;
+    item->icon = steam_icon;
+    item->picture = cached_icon(root, appid);
+    DWORD saved = settings_sub_get(SUB_GROUPS, item->path, (DWORD)-1);
+    item->group = saved < GROUP_COUNT ? (int)saved : GROUP_GAMES;
+}
+
+int steam_scan(ItemList *list)
+{
+    wchar_t root[MAX_PATH], path[MAX_PATH];
+    static wchar_t libs[MAX_LIBS][MAX_PATH];
+    SHFILEINFOW info;
+    int before = list->count;
+
+    if (!steam_root(root, MAX_PATH))
+        return 0;
+    StringCchPrintfW(path, MAX_PATH, L"%s\\steam.exe", root);
+    ZeroMemory(&info, sizeof info);
+    int steam_icon = SHGetFileInfoW(path, 0, &info, sizeof info, SHGFI_SYSICONINDEX) ? info.iIcon : 0;
+
+    int n = library_folders(root, libs, MAX_LIBS);
+    for (int i = 0; i < n; i++) {
+        WIN32_FIND_DATAW fd;
+        StringCchPrintfW(path, MAX_PATH, L"%s\\steamapps\\appmanifest_*.acf", libs[i]);
+        HANDLE h = FindFirstFileW(path, &fd);
+        if (h == INVALID_HANDLE_VALUE)
+            continue;
+        do {
+            StringCchPrintfW(path, MAX_PATH, L"%s\\steamapps\\%s", libs[i], fd.cFileName);
+            char *text = read_text(path);
+            if (text) {
+                add_game(list, root, steam_icon, text);
+                free(text);
+            }
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    return list->count - before;
+}

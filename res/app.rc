@@ -1,0 +1,36 @@
+#include <windows.h>
+
+1 ICON "app.ico"
+1 RT_MANIFEST "app.manifest"
+/* Растровый шрифт VGA 8x16 с кириллицей для вида DOS, формат PSF1
+   (FullCyrSlav-VGA16 из console-setup; лицензия: LICENSE-u_vga16.txt). */
+2 RCDATA "vga16.psf"
+/* Свои значки в стиле Windows 95 для вида «Классика» (нарисованы с нуля, make_icons.py). */
+10 ICON "c95_folder.ico"
+11 ICON "c95_document.ico"
+12 ICON "c95_globe.ico"
+13 ICON "c95_joystick.ico"
+14 ICON "c95_program.ico"
+15 ICON "c95_shortcut.ico"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,2,0,0
+ PRODUCTVERSION 1,2,0,0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "Polka - clean desktop, programs on a shelf"
+      VALUE "ProductName", "Polka"
+      VALUE "FileVersion", "1.2"
+      VALUE "ProductVersion", "1.2"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
