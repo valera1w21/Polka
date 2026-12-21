@@ -139,10 +139,11 @@ static void tray_update(DWORD action)
     nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     nid.uCallbackMessage = WM_APP_TRAY;
     nid.hIcon = app.tray_icon;
+    /* Подсказка у часов: версия и чем открыть — «Полка 1.2.1 — Alt+`». */
     if (app.view.hotkey[0] && !app.view.hotkey_busy)
-        StringCchPrintfW(nid.szTip, ARRAYSIZE(nid.szTip), L"Полка — %s", app.view.hotkey);
+        StringCchPrintfW(nid.szTip, ARRAYSIZE(nid.szTip), L"Полка %s — %s", POLKA_VERSION, app.view.hotkey);
     else
-        StringCchCopyW(nid.szTip, ARRAYSIZE(nid.szTip), L"Полка");
+        StringCchPrintfW(nid.szTip, ARRAYSIZE(nid.szTip), L"Полка %s", POLKA_VERSION);
     Shell_NotifyIconW(action, &nid);
 }
 
