@@ -188,7 +188,7 @@ def c_small() -> str:
 
 D_PALETTE = {"N": "#1a1230", "E": "#2a1f45", "S": "#d9d2ee", "M": "#ece6d6", "K": "#07050c",
              "C": "#a33244", "c": "#6e1f2c", "V": "#6a52a8", "v": "#43317a", "B": "#d8cfb8",
-             "b": "#9c927a", "G": "#c9a96e", "P": "#4a3f66", "p": "#8a78b8"}
+             "b": "#9c927a", "G": "#c9a96e", "P": "#4a3f66", "p": "#8a78b8", "n": "#0d0817"}
 
 
 def stamp(grid: list[list[str]], sprite: str, x0: int, y0: int) -> None:
@@ -233,15 +233,18 @@ KGGGK
 KVVvK
 """
 BONE_BOOK_32 = """
-......KK
-.....KBK
-....KBBK
-...KBBbK
-..KBBbK.
-.KBBbK..
-KBBbK...
-KBbK....
-KKK.....
+KKKKK
+KBBbK
+KcccK
+KBBbK
+KcccK
+KBBbK
+"""
+LYING_BOOK_32 = """
+KKKKKKKK
+KVVVVVvK
+KGGGGGGK
+KKKKKKKK
 """
 
 NIGHT_16 = """
@@ -252,14 +255,14 @@ NIGHT_16 = """
 .ESEEEEEEMMEEEE.
 .EEEEEEEEEMMEEE.
 .NNKKKNNNNNNNNN.
-.NNCCcNNNNNNKKN.
-.NNGGGKKKNNKBKN.
-.NNCCcVVvNKBbKN.
-.NNCCcGGGKBbKNN.
-.NNCCcVVvKbKNNN.
+.NNCCcNNNNNNNNN.
+.NNGGGKKKNNNNNN.
+.NNCCcVVvKKKNNN.
+.NNCCcGGGBBbNNN.
+.NNCCcVVvBBbNNN.
 .NppppppppppppN.
 .NPPPPPPPPPPPPN.
-.NNKNNNNNNNNKNN.
+.NNnnnnnnnnnnNN.
 ................
 """
 
@@ -273,21 +276,23 @@ def night_grid(n: int) -> list[str]:
     g = [["." for _ in range(32)] for _ in range(32)]
     for y in range(1, 31):                        # плитка: небо сверху светлее, углы срезаны
         for x in range(1, 31):
-            g[y][x] = "E" if y <= 10 else "N"
+            g[y][x] = "E" if y <= 11 else "N"
     for x, y in [(1, 1), (30, 1), (1, 30), (30, 30)]:
         g[y][x] = "."
-    for x, y in [(5, 4), (10, 3), (14, 7), (8, 8), (17, 5)]:
+    for x, y in [(5, 4), (10, 3), (14, 7), (8, 9), (17, 5)]:
         g[y][x] = "S"
     stamp(g, MOON_32, 21, 3)
-    stamp(g, RED_BOOK_32, 5, 11)
-    stamp(g, VIOLET_BOOK_32, 11, 14)
-    stamp(g, BONE_BOOK_32, 16, 13)
-    for x in range(4, 28):                         # полка и ножки
-        g[22][x] = "p"
-        g[23][x] = g[24][x] = "P"
-        g[25][x] = "K"
-    for x in (6, 7, 24, 25):
-        g[26][x] = g[27][x] = "K"
+    dy = 2                                         # книги и полка чуть ниже — по центру плитки
+    stamp(g, RED_BOOK_32, 5, 11 + dy)
+    stamp(g, VIOLET_BOOK_32, 11, 14 + dy)
+    stamp(g, BONE_BOOK_32, 16, 16 + dy)
+    stamp(g, LYING_BOOK_32, 21, 18 + dy)
+    for x in range(4, 28):                         # полка висит на стене: без ножек, с тенью
+        g[22 + dy][x] = "p"
+        g[23 + dy][x] = "P"
+        g[24 + dy][x] = "K"
+    for x in range(5, 27):
+        g[25 + dy][x] = "n"
     return ["".join(row) for row in g]
 
 
