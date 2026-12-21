@@ -5,6 +5,7 @@
 /* Растровый шрифт VGA 8x16 с кириллицей для вида DOS, формат PSF1
    (FullCyrSlav-VGA16 из console-setup; лицензия: LICENSE-u_vga16.txt). */
 2 RCDATA "vga16.psf"
+3 RCDATA "update-key.txt"   // открытый ключ для проверки обновлений (tools/make_update_key.bat)
 /* Свои значки в стиле Windows 95 для вида «Классика» (нарисованы с нуля, make_icons.py). */
 10 ICON "c95_folder.ico"
 11 ICON "c95_document.ico"

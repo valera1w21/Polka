@@ -22,6 +22,7 @@ int main(int argc, char **argv)
     }
     else if (!strcmp(a, "close")) PostMessageW(w, WM_CLOSE, 0, 0);
     else if (!strcmp(a, "taskbar")) PostMessageW(w, RegisterWindowMessageW(L"TaskbarCreated"), 0, 0);
+    else if (!strcmp(a, "fakeupdate")) PostMessageW(w, WM_APP + 10, argc > 2 ? atoi(argv[2]) : 1, 0);
     else if (!strcmp(a, "cmd") && argc > 2) PostMessageW(w, WM_APP + 9, atoi(argv[2]), argc > 3 ? atoi(argv[3]) : -1);
     Sleep(400);
     RECT r; GetWindowRect(w, &r);

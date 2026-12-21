@@ -1,0 +1,40 @@
+# Выпуск новой версии Полки.
+# Срабатывает, когда на GitHub приходит тег вида v1.3.0 (tools/release.sh).
+# Собирает Polka.exe, подписывает секретным ключом POLKA_SIGN_KEY и выкладывает
+# в Releases. Описание выпуска = текст тега — его Полка покажет в окне «Что нового».
+name: Выпуск
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write   # чтобы создать выпуск
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Zig и подпись
+        run: pip install ziglang==0.17.1 cryptography
+
+      - name: Сборка
+        run: bash tools/build_release.sh "${GITHUB_REF_NAME#v}"
+
+      - name: Подпись
+        env:
+          POLKA_SIGN_KEY: ${{ secrets.POLKA_SIGN_KEY }}
+        run: python3 tools/sign.py build/Polka.exe
+
+      - name: Выпуск
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/Polka.exe build/Polka.exe.sig \
+            --title "Полка ${GITHUB_REF_NAME#v}" --notes-from-tag

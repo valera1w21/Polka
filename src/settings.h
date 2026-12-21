@@ -15,6 +15,8 @@
 
 /* Файл, из которого вид «Классика» берёт значки (например, shell32.dll от Windows 98). */
 #define SET_CLASSIC_ICONS L"ClassicIconsFile"
+#define SET_UPDATE_AUTO   L"UpdateCheck"      /* 1 — проверять обновления самой (по умолчанию) */
+#define SET_UPDATE_SKIP   L"UpdateSkip"       /* версия, которую попросили пропустить */
 
 DWORD settings_get(const wchar_t *name, DWORD fallback);
 void  settings_set(const wchar_t *name, DWORD value);

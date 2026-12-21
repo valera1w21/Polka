@@ -26,6 +26,9 @@
 #include "search.h"
 #include "apps.h"
 #include "filesearch.h"
+#include "update.h"
+#include "update_window.h"
+#include "version.h"
 
 #define APP_NAME     L"Полка"
 #define WINDOW_CLASS L"Polka.Shelf"
@@ -38,8 +41,17 @@
 #define SET_THEME      L"Theme"
 #define SET_HOTKEY     L"Hotkey"
 
-enum { WM_APP_TRAY = WM_APP + 1, WM_APP_SHOW = WM_APP + 2, WM_APP_FILES = WM_APP + 3 };
-enum { TIMER_CORNER = 1, TIMER_DESKTOP = 2, TIMER_STATUS = 3, TIMER_FILES = 4 };
+enum {
+    WM_APP_TRAY = WM_APP + 1, WM_APP_SHOW = WM_APP + 2, WM_APP_FILES = WM_APP + 3,
+    WM_APP_UPDATE = WM_APP + 4,           /* ответ GitHub: есть ли новая версия */
+    WM_APP_UPDATE_PROGRESS = WM_APP + 5,  /* проценты загрузки */
+    WM_APP_UPDATE_DONE = WM_APP + 6,      /* установка закончилась */
+    WM_APP_UPDATE_UI = WM_APP + 7,        /* что нажали в окне обновления */
+};
+enum { TIMER_CORNER = 1, TIMER_DESKTOP = 2, TIMER_STATUS = 3, TIMER_FILES = 4, TIMER_UPDATE = 5 };
+
+#define UPDATE_FIRST_CHECK_MS  (30 * 1000)           /* первый раз — через полминуты после запуска */
+#define UPDATE_EVERY_MS        (6 * 60 * 60 * 1000)  /* потом раз в 6 часов */
 enum { HOTKEY_ID = 1, TRAY_ID = 1 };
 enum {
     ID_OPEN = 100, ID_HIDE_ICONS, ID_AUTOSTART, ID_DESKTOP_FOLDER, ID_UNHIDE, ID_EXIT,
@@ -52,6 +64,7 @@ enum {
     ID_CLASSIC_ICONS_FILE = 190, ID_CLASSIC_ICONS_OWN,
     ID_ROW_OPEN = 200, ID_ROW_LOCATE, ID_ROW_PIN_FIRST,           /* + группа */
     ID_SEARCH_DIR_ADD = 210, ID_SEARCH_DIR_FIRST,                 /* + номер папки: убрать */
+    ID_UPDATE_OPEN = 230, ID_UPDATE_CHECK, ID_UPDATE_AUTO,
 };
 
 static const Theme *const kThemes[] = { &THEME_MAIN, &THEME_CLASSIC, &THEME_DOS };
@@ -85,6 +98,9 @@ typedef struct {
     LONG        files_gen;            /* номер запроса — чтобы выбросить устаревшие ответы */
     BOOL        files_pending;
     wchar_t     search_dirs[FILESEARCH_DIRS_MAX][MAX_PATH];   /* свои папки для поиска файлов */
+    UpdateInfo *update;               /* найденная новая версия (NULL — нет) */
+    BOOL        update_manual;        /* проверку запустили из меню — сказать результат */
+    BOOL        balloon_is_update;    /* последняя подсказка у часов — про обновление */
     int         search_dir_count;
     DWORD       hidden_at;            /* когда полка спряталась (GetTickCount) */
     int         desktop_tries;
@@ -139,6 +155,7 @@ static void tray_remove(void)
 
 static void tray_balloon(const wchar_t *title, const wchar_t *text)
 {
+    app.balloon_is_update = FALSE;
     NOTIFYICONDATAW nid;
     tray_fill(&nid);
     nid.uFlags = NIF_INFO;
@@ -374,6 +391,11 @@ static void shelf_show(void)
     load_search_dirs();
     app.visible = TRUE;
     query_changed();
+    if (app.update) {
+        wchar_t hint[128];
+        StringCchPrintfW(hint, ARRAYSIZE(hint), L"Есть обновление %s — правая кнопка по значку у часов", app.update->version);
+        set_status(hint);
+    }
     place_window();
     InvalidateRect(app.hwnd, NULL, FALSE);
     bring_to_front(app.hwnd);
@@ -692,6 +714,105 @@ static void quit(BOOL restore_icons)
     DestroyWindow(app.hwnd);
 }
 
+/* ---------- Обновления с GitHub ---------- */
+
+static void update_check(BOOL manual)
+{
+    app.update_manual = manual;
+    if (!update_check_start(app.hwnd, WM_APP_UPDATE) && manual)
+        tray_balloon(L"Полка", L"Уже проверяю или качаю обновление — секунду.");
+}
+
+static void update_open_window(void)
+{
+    if (app.update)
+        update_window_show(app.inst, app.hwnd, WM_APP_UPDATE_UI, app.update, app.view.dpi);
+}
+
+static void on_update_checked(WPARAM result, LPARAM lp)
+{
+    BOOL manual = app.update_manual;
+    wchar_t text[256], skip[32];
+    app.update_manual = FALSE;
+
+    if (result == UPDATE_AVAILABLE) {
+        UpdateInfo *info = (UpdateInfo *)lp;
+        /* «Пропустить эту версию» — молчим про неё, пока не выйдет следующая
+           (а если проверяешь сам из меню — всё равно покажем). */
+        if (!manual && settings_get_text(SET_UPDATE_SKIP, skip, ARRAYSIZE(skip)) && !lstrcmpiW(skip, info->version)) {
+            free(info);
+            return;
+        }
+        free(app.update);
+        app.update = info;
+        if (manual) {
+            update_open_window();
+        } else {
+            StringCchPrintfW(text, ARRAYSIZE(text), L"Вышла Полка %s. Нажми сюда, чтобы посмотреть, что нового.",
+                             info->version);
+            tray_balloon(L"Есть обновление", text);
+            app.balloon_is_update = TRUE;
+        }
+    } else if (manual) {
+        if (result == UPDATE_NONE)
+            StringCchPrintfW(text, ARRAYSIZE(text), L"У тебя последняя версия — %s.", POLKA_VERSION);
+        else
+            StringCchCopyW(text, ARRAYSIZE(text), lp ? (const wchar_t *)lp : L"Не получилось спросить GitHub.");
+        tray_balloon(L"Обновления", text);
+        app.balloon_is_update = FALSE;
+    }
+}
+
+/* Запустить новую Полку и закрыться. Значки стола не возвращаем —
+   новая копия через секунду сама их спрячет, без мигания. */
+static void restart_updated(void)
+{
+    wchar_t self[MAX_PATH], cmd[MAX_PATH + 32];
+    STARTUPINFOW si = { .cb = sizeof si };
+    PROCESS_INFORMATION pi;
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    StringCchPrintfW(cmd, ARRAYSIZE(cmd), L"\"%s\" --updated", self);
+    if (!CreateProcessW(self, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        update_window_finished(FALSE, L"Новая Полка на месте, но не запустилась. Запусти Polka.exe сам.");
+        return;
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    update_window_close();
+    quit(FALSE);
+}
+
+static void on_update_ui(WPARAM action)
+{
+    switch (action) {
+    case UW_UPDATE:
+        if (app.update && !update_install_start(app.hwnd, WM_APP_UPDATE_PROGRESS, WM_APP_UPDATE_DONE, app.update))
+            update_window_finished(FALSE, L"Уже что-то качаю — попробуй через минуту.");
+        break;
+    case UW_SKIP:
+        if (app.update)
+            settings_set_text(SET_UPDATE_SKIP, app.update->version);
+        break;
+    case UW_RESTART:
+        restart_updated();
+        break;
+    default:
+        break;
+    }
+}
+
+static HMENU updates_menu(void)
+{
+    wchar_t text[96];
+    HMENU m = CreatePopupMenu();
+    StringCchPrintfW(text, ARRAYSIZE(text), L"Сейчас у тебя %s", POLKA_VERSION);
+    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, text);
+    AppendMenuW(m, MF_STRING, ID_UPDATE_CHECK, L"Проверить сейчас");
+    AppendMenuW(m, MF_STRING | (settings_get(SET_UPDATE_AUTO, 1) ? MF_CHECKED : 0), ID_UPDATE_AUTO,
+                L"Проверять самой (раз в 6 часов)");
+    return m;
+}
+
 /* ---------- Меню ---------- */
 
 /* Подменю «Где искать файлы»: что ищется всегда + твои папки (щелчок — убрать). */
@@ -766,6 +887,13 @@ static void append_main_items(HMENU menu)
     CheckMenuRadioItem(keys, ID_HOTKEY_FIRST, ID_HOTKEY_FIRST + HOTKEY_COUNT - 1,
                        (UINT)(ID_HOTKEY_FIRST + (hk < HOTKEY_COUNT ? hk : 0)), MF_BYCOMMAND);
 
+    if (app.update) {
+        wchar_t update_text[64];
+        StringCchPrintfW(update_text, 64, L"Есть обновление: Полка %s…", app.update->version);
+        AppendMenuW(menu, MF_STRING, ID_UPDATE_OPEN, update_text);
+        SetMenuDefaultItem(menu, ID_UPDATE_OPEN, FALSE);         /* жирным — сразу видно */
+        AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    }
     wchar_t open_text[64];
     StringCchPrintfW(open_text, 64, app.view.hotkey[0] ? L"Открыть полку\t%s" : L"Открыть полку", app.view.hotkey);
     AppendMenuW(menu, MF_STRING, ID_OPEN, open_text);
@@ -773,6 +901,7 @@ static void append_main_items(HMENU menu)
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)keys, app.view.hotkey_busy ? L"Горячая клавиша (сейчас занята!)" : L"Горячая клавиша");
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)corners, L"Угол экрана");
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)search_dirs_menu(), L"Где искать файлы");
+    AppendMenuW(menu, MF_POPUP, (UINT_PTR)updates_menu(), L"Обновления");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING | (settings_get(SET_HIDE_ICONS, 1) ? MF_CHECKED : 0),
                 ID_HIDE_ICONS, L"Прятать значки на рабочем столе");
@@ -877,6 +1006,9 @@ static void do_command(int cmd, const Item *item, int group)
     case ID_ADD_FILE:       add_to_shelf(FALSE, group); break;
     case ID_ADD_FOLDER:     add_to_shelf(TRUE, group); break;
     case ID_SEARCH_DIR_ADD: add_search_dir(); break;
+    case ID_UPDATE_OPEN:    update_open_window(); break;
+    case ID_UPDATE_CHECK:   update_check(TRUE); break;
+    case ID_UPDATE_AUTO:    settings_set(SET_UPDATE_AUTO, !settings_get(SET_UPDATE_AUTO, 1)); break;
     case ID_CLASSIC_ICONS_FILE: choose_classic_icons(); break;
     case ID_CLASSIC_ICONS_OWN:
         settings_set_text(SET_CLASSIC_ICONS, NULL);
@@ -958,6 +1090,8 @@ static void on_tray(LPARAM event)
         POINT pt;
         GetCursorPos(&pt);
         show_main_menu(pt);
+    } else if (event == NIN_BALLOONUSERCLICK && app.balloon_is_update) {
+        update_open_window();
     }
 }
 
@@ -1259,6 +1393,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             desktop_apply();
         else if (wp == TIMER_FILES)
             start_file_search();
+        else if (wp == TIMER_UPDATE) {
+            SetTimer(hwnd, TIMER_UPDATE, UPDATE_EVERY_MS, NULL);
+            if (settings_get(SET_UPDATE_AUTO, 1) && !update_window_open())
+                update_check(FALSE);
+        }
         else if (wp == TIMER_STATUS) {
             KillTimer(hwnd, TIMER_STATUS);
             app.view.status[0] = 0;
@@ -1268,10 +1407,25 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_APP_TRAY:  on_tray(LOWORD(lp)); return 0;
     case WM_APP_SHOW:  shelf_show(); return 0;
     case WM_APP_FILES: on_files_found(wp, lp); return 0;
+    case WM_APP_UPDATE:          on_update_checked(wp, lp); return 0;
+    case WM_APP_UPDATE_PROGRESS: update_window_progress((int)wp); return 0;
+    case WM_APP_UPDATE_DONE:     update_window_finished((BOOL)wp, (const wchar_t *)lp); return 0;
+    case WM_APP_UPDATE_UI:       on_update_ui(wp); return 0;
 #ifdef POLKA_TEST
     case WM_APP + 9:   /* тесты: выполнить пункт меню по номеру */
         do_command((int)wp, selected_item(), current_group());
         return 0;
+    case WM_APP + 10: {  /* тесты: будто GitHub ответил «есть 1.3.0» */
+        UpdateInfo *info = calloc(1, sizeof *info);
+        StringCchCopyW(info->version, 32, L"1.3.0");
+        StringCchCopyW(info->notes, 2048, L"— Поиск находит файлы в Загрузках и на других дисках\n"
+                                          L"— Обновление в один клик, с проверкой подписи\n— Мелкие исправления");
+        StringCchCopyW(info->exe_url, 512, L"https://example.invalid/Polka.exe");
+        StringCchCopyW(info->sig_url, 512, L"https://example.invalid/Polka.exe.sig");
+        on_update_checked(UPDATE_AVAILABLE, (LPARAM)info);
+        if (wp) update_open_window();
+        return 0;
+    }
 #endif
 
     case WM_CLOSE:
@@ -1353,9 +1507,16 @@ static void init_view(void)
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
 {
-    (void)prev; (void)cmd; (void)show;
+    (void)prev; (void)show;
+    BOOL updated = cmd && wcsstr(cmd, L"--updated") != NULL;
 
     HANDLE mutex = CreateMutexW(NULL, TRUE, MUTEX_NAME);
+    /* После обновления старая Полка ещё закрывается — подождём её до 10 секунд. */
+    if (updated && GetLastError() == ERROR_ALREADY_EXISTS && mutex) {
+        DWORD r = WaitForSingleObject(mutex, 10000);
+        if (r == WAIT_OBJECT_0 || r == WAIT_ABANDONED)
+            SetLastError(0);
+    }
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         wake_other_copy();
         if (mutex)
@@ -1397,8 +1558,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
                          app.view.hotkey);
         tray_balloon(L"Горячая клавиша занята", text);
     }
+    if (updated) {
+        update_cleanup_old();
+        wchar_t text[96];
+        StringCchPrintfW(text, ARRAYSIZE(text), L"Теперь у тебя Полка %s.", POLKA_VERSION);
+        tray_balloon(L"Полка обновилась", text);
+    }
     desktop_apply();
     SetTimer(app.hwnd, TIMER_CORNER, 100, NULL);
+    SetTimer(app.hwnd, TIMER_UPDATE, UPDATE_FIRST_CHECK_MS, NULL);
 
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
@@ -1412,6 +1580,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     search_free(&app.search);
     apps_free(&app.apps);
     free(app.files);
+    free(app.update);
     CoUninitialize();
     if (mutex) {
         ReleaseMutex(mutex);
