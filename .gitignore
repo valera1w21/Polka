@@ -3,3 +3,5 @@ build/
 *.res
 *.o
 *.pdb
+*.log
+polka-trace.txt
