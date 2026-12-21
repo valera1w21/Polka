@@ -13,3 +13,9 @@ BOOL steam_vdf_value(const char *text, const char *key, char *out, size_t cap);
 
 /* Похоже ли на служебную программу Steam, а не на игру (Proton, Redistributables...). */
 BOOL steam_is_tool(const char *name, unsigned appid);
+
+/* Какие картинки игр брать: FALSE — самые чёткие (обложка вместо мелкого значка),
+   TRUE — всегда значок Steam, даже маленький. После смены — steam_forget_pictures()
+   и заново items_scan(), чтобы картинки перечитались. */
+void steam_set_prefer_icon(BOOL prefer_icon);
+void steam_forget_pictures(void);

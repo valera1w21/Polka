@@ -142,6 +142,19 @@ static BOOL find_image(const wchar_t *dir, const wchar_t *prefix, BOOL hex40, in
      4. значок любого размера (у Steam он часто 32x32 — лучше, чем ничего);
      5. library_capsule.
    Нет ничего — NULL (тогда в Классике будет джойстик). */
+static BOOL g_prefer_icon;
+
+void steam_set_prefer_icon(BOOL prefer_icon) { g_prefer_icon = prefer_icon; }
+
+void steam_forget_pictures(void)
+{
+    for (int i = 0; i < g_icon_count; i++)
+        if (g_icons[i].bmp)
+            DeleteObject(g_icons[i].bmp);
+    g_icon_count = 0;
+    picture_forget_scaled();
+}
+
 static HBITMAP load_icon(const wchar_t *root, unsigned appid)
 {
     static const struct { const wchar_t *flat; const wchar_t *prefix; BOOL crop; int min_side; } kOrder[] = {
@@ -160,10 +173,10 @@ static HBITMAP load_icon(const wchar_t *root, unsigned appid)
     for (size_t i = 0; i < ARRAYSIZE(kOrder) && !bmp; i++) {
         if (kOrder[i].flat) {
             StringCchPrintfW(path, MAX_PATH, L"%s\\%u_%s.jpg", cache, appid, kOrder[i].flat);
-            bmp = picture_load_sharp(path, ICON_PX, kOrder[i].crop, kOrder[i].min_side);
+            bmp = picture_load_sharp(path, ICON_PX, kOrder[i].crop, g_prefer_icon ? 0 : kOrder[i].min_side);
         }
         if (!bmp && find_image(dir, kOrder[i].prefix, kOrder[i].prefix == NULL, kOrder[i].prefix ? 2 : 0, path))
-            bmp = picture_load_sharp(path, ICON_PX, kOrder[i].crop, kOrder[i].min_side);
+            bmp = picture_load_sharp(path, ICON_PX, kOrder[i].crop, g_prefer_icon ? 0 : kOrder[i].min_side);
     }
     return bmp;
 }

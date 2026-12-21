@@ -5,6 +5,7 @@
 #include "version.h"
 #include "vga_font.h"
 #include "smooth.h"
+#include "ui.h"
 
 /* ================= Общее: состояние, тексты, кнопки ================= */
 
@@ -78,47 +79,21 @@ static const wchar_t *body_text(void)
 
 static HFONT make(int size, int weight, const wchar_t *face, DWORD quality)
 {
-    return CreateFontW(-px(size), 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                       CLIP_DEFAULT_PRECIS, quality, DEFAULT_PITCH, face);
+    return ui_font(px(size), weight, face, quality);
 }
 
 static void fill(HDC dc, RECT r, COLORREF c, int radius)
 {
-    if (radius) {                                    /* скругления — гладкие (основной вид) */
+    if (radius)                                      /* скругления — гладкие (основной вид) */
         smooth_round_rect(dc, &r, c, radius);
-        return;
-    }
-    HBRUSH b = CreateSolidBrush(c);
-    HGDIOBJ ob = SelectObject(dc, b), op = SelectObject(dc, GetStockObject(NULL_PEN));
-    if (radius)
-        RoundRect(dc, r.left, r.top, r.right + 1, r.bottom + 1, radius, radius);
     else
-        FillRect(dc, &r, b);
-    SelectObject(dc, op);
-    SelectObject(dc, ob);
-    DeleteObject(b);
+        ui_fill(dc, r, c);
 }
 
-static void text(HDC dc, HFONT f, COLORREF c, const wchar_t *s, RECT r, UINT flags)
-{
-    SelectObject(dc, f);
-    SetTextColor(dc, c);
-    SetBkMode(dc, TRANSPARENT);
-    DrawTextW(dc, s, -1, &r, flags | DT_NOPREFIX);
-}
+#define text ui_text
 
 /* ================= Основной вид: тёмный, скруглённый ================= */
 
-#define M_BG      RGB(23, 24, 29)
-#define M_PANEL   RGB(31, 33, 40)
-#define M_TEXT    RGB(230, 231, 236)
-#define M_MUTED   RGB(141, 146, 160)
-#define M_ACCENT  RGB(74, 136, 232)
-#define M_ACCENT2 RGB(96, 156, 245)
-#define M_BUTTON  RGB(42, 45, 54)
-#define M_BUTTON2 RGB(54, 58, 70)
-#define M_GOOD    RGB(110, 200, 140)
-#define M_BAD     RGB(232, 110, 100)
 
 enum { M_W = 460, M_H = 330 };
 
@@ -147,11 +122,11 @@ static void main_paint(HDC dc)
 {
     HFONT title = w.font[0], body = w.font[1], small = w.font[2], button = w.font[3];
     RECT all = { 0, 0, px(M_W), px(M_H) };
-    fill(dc, all, M_BG, 0);
+    fill(dc, all, UI_BG, 0);
 
     /* Кружок со значком: стрелка вниз, галочка или крестик — нарисованы гладко, не буквой. */
     RECT dot = { px(24), px(24), px(24 + 44), px(24 + 44) };
-    smooth_ellipse(dc, &dot, w.state == S_FAILED ? M_BAD : w.state == S_DONE ? M_GOOD : M_ACCENT);
+    smooth_ellipse(dc, &dot, w.state == S_FAILED ? UI_BAD : w.state == S_DONE ? UI_GOOD : UI_ACCENT);
     float stroke = (float)px(3);
     if (w.state == S_DONE)
         smooth_check(dc, &dot, RGB(255, 255, 255), stroke);
@@ -161,34 +136,34 @@ static void main_paint(HDC dc)
         smooth_arrow_down(dc, &dot, RGB(255, 255, 255), stroke);
 
     RECT t = { px(84), px(22), px(M_W - 24), px(50) };
-    text(dc, title, M_TEXT, title_text(), t, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    text(dc, title, UI_TEXT, title_text(), t, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     wchar_t versions[96];
     versions_text(versions, 96);
     RECT v = { px(84), px(50), px(M_W - 24), px(70) };
-    text(dc, small, M_MUTED, versions, v, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    text(dc, small, UI_MUTED, versions, v, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     RECT box = { px(24), px(88), px(M_W - 24), px(M_H - 80) };
-    fill(dc, box, M_PANEL, px(12));
+    fill(dc, box, UI_PANEL, px(12));
     RECT in = box;
     InflateRect(&in, -px(14), -px(12));
     if (w.state == S_WORK) {
         wchar_t line[64];
         work_text(line, 64);
         RECT l = { in.left, in.top + px(18), in.right, in.top + px(40) };
-        text(dc, body, M_TEXT, line, l, DT_LEFT | DT_SINGLELINE);
+        text(dc, body, UI_TEXT, line, l, DT_LEFT | DT_SINGLELINE);
         RECT bar = { in.left, in.top + px(52), in.right, in.top + px(60) };
-        fill(dc, bar, M_BUTTON, px(8));
+        fill(dc, bar, UI_BUTTON, px(8));
         RECT done = bar;
         done.right = bar.left + (bar.right - bar.left) * w.percent / 100;
         if (done.right > done.left + px(8))
-            fill(dc, done, M_ACCENT, px(8));
+            fill(dc, done, UI_ACCENT, px(8));
     } else {
         if (w.state == S_ASK) {
             RECT head = { in.left, in.top, in.right, in.top + px(20) };
-            text(dc, small, M_MUTED, L"Что нового", head, DT_LEFT | DT_SINGLELINE);
+            text(dc, small, UI_MUTED, L"Что нового", head, DT_LEFT | DT_SINGLELINE);
             in.top += px(24);
         }
-        text(dc, body, w.state == S_FAILED ? M_BAD : M_TEXT, body_text(), in,
+        text(dc, body, w.state == S_FAILED ? UI_BAD : UI_TEXT, body_text(), in,
              DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL);
     }
 
@@ -198,36 +173,27 @@ static void main_paint(HDC dc)
         RECT r = main_button(b);
         BOOL hot = w.hover == b;
         if (b == B_MAIN) {
-            fill(dc, r, hot ? M_ACCENT2 : M_ACCENT, px(10));
+            fill(dc, r, hot ? UI_ACCENT2 : UI_ACCENT, px(10));
             text(dc, button, RGB(255, 255, 255), button_label(b), r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         } else if (b == B_SECOND) {
-            fill(dc, r, hot ? M_BUTTON2 : M_BUTTON, px(10));
-            text(dc, button, M_TEXT, button_label(b), r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            fill(dc, r, hot ? UI_BUTTON2 : UI_BUTTON, px(10));
+            text(dc, button, UI_TEXT, button_label(b), r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         } else {
-            text(dc, small, hot ? M_TEXT : M_MUTED, button_label(b), r, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            text(dc, small, hot ? UI_TEXT : UI_MUTED, button_label(b), r, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         }
     }
 }
 
 /* ================= «Классика»: диалог Windows 95 ================= */
 
-#define C_FACE   RGB(192, 192, 192)
-#define C_LIGHT  RGB(255, 255, 255)
-#define C_SHADOW RGB(128, 128, 128)
-#define C_DARK   RGB(0, 0, 0)
-#define C_NAVY   RGB(0, 0, 128)
-#define C_TEXT   RGB(0, 0, 0)
+#define C_FACE   UI95_FACE
+#define C_LIGHT  UI95_LIGHT
+#define C_NAVY   UI95_NAVY
+#define C_TEXT   UI95_DARK
 
 enum { C_W = 420, C_H = 290, C_TITLE = 20 };
 
-static void bevel(HDC dc, RECT r, BOOL raised)
-{
-    int t = px(1);
-    COLORREF tl = raised ? C_LIGHT : C_SHADOW, br = raised ? C_DARK : C_LIGHT;
-    RECT a = { r.left, r.top, r.right, r.top + t }, b = { r.left, r.top, r.left + t, r.bottom };
-    RECT c = { r.left, r.bottom - t, r.right, r.bottom }, d = { r.right - t, r.top, r.right, r.bottom };
-    fill(dc, a, tl, 0); fill(dc, b, tl, 0); fill(dc, c, br, 0); fill(dc, d, br, 0);
-}
+static void bevel(HDC dc, RECT r, BOOL raised) { ui_bevel(dc, r, raised, px(1)); }
 
 static RECT classic_button(int which)
 {
@@ -330,46 +296,17 @@ static void classic_paint(HDC dc)
     for (int b = B_MAIN; b <= B_SKIP; b++) {
         if (!has_button(b))
             continue;
-        RECT r = classic_button(b);
-        fill(dc, r, C_FACE, 0);
-        bevel(dc, r, w.hover != b);                   /* под мышью — «вдавлена» */
-        if (b == B_MAIN) {                            /* кнопка по умолчанию — с чёрной рамкой */
-            RECT f = r;
-            InflateRect(&f, px(1), px(1));
-            FrameRect(dc, &f, GetStockObject(BLACK_BRUSH));
-        }
-        text(dc, body, C_TEXT, button_label(b), r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        ui_button95(dc, body, classic_button(b), button_label(b), w.hover == b, b == B_MAIN, px(1));
     }
 }
 
 /* ================= DOS: окно из клеток 8x16, как в Norton Commander ================= */
 
 enum { D_COLS = 52, D_ROWS = 16, D_BUTTONS_ROW = 13 };
-enum { BLACK = 0, BLUE = 1, CYAN = 3, RED = 4, GREY = 7, LGREEN = 10, BCYAN = 11, YELLOW = 14, WHITE = 15 };
+enum { BLACK = UI_VGA_BLACK, BLUE = UI_VGA_BLUE, CYAN = UI_VGA_CYAN, RED = UI_VGA_RED,
+       LGREEN = UI_VGA_LGREEN, BCYAN = UI_VGA_BCYAN, YELLOW = UI_VGA_YELLOW, WHITE = UI_VGA_WHITE };
 
-static const COLORREF kVga[16] = {
-    RGB(0, 0, 0), RGB(0, 0, 170), RGB(0, 170, 0), RGB(0, 170, 170),
-    RGB(170, 0, 0), RGB(170, 0, 170), RGB(170, 85, 0), RGB(170, 170, 170),
-    RGB(85, 85, 85), RGB(85, 85, 255), RGB(85, 255, 85), RGB(85, 255, 255),
-    RGB(255, 85, 85), RGB(255, 85, 255), RGB(255, 255, 85), RGB(255, 255, 255),
-};
-
-typedef struct {
-    wchar_t ch[D_ROWS][D_COLS];
-    BYTE    fg[D_ROWS][D_COLS], bg[D_ROWS][D_COLS];
-} Cells;
-
-/* Написать текст в клетки; width < 0 — сколько есть, иначе добить пробелами. */
-static void put(Cells *c, int row, int col, const wchar_t *s, int width, int fg, int bg)
-{
-    int len = lstrlenW(s), n = width < 0 ? len : width;
-    for (int i = 0; i < n && col + i < D_COLS; i++) {
-        wchar_t ch = i < len ? s[i] : L' ';
-        c->ch[row][col + i] = ch == L'\n' ? L' ' : ch;
-        c->fg[row][col + i] = (BYTE)fg;
-        c->bg[row][col + i] = (BYTE)bg;
-    }
-}
+#define put ui_cells_put
 
 static void dos_label(int which, wchar_t *out, size_t cap)
 {
@@ -406,46 +343,12 @@ static RECT dos_button(int which)
     return r;
 }
 
-/* Разбить текст по словам на строки шириной width клеток. */
-static void wrap(Cells *c, int row, int col, int width, int max_rows, const wchar_t *s, int fg, int bg)
-{
-    for (int lines = 0; *s && lines < max_rows; lines++) {
-        int len = 0, cut = 0;
-        while (s[len] && s[len] != L'\n' && len < width) {
-            if (s[len] == L' ')
-                cut = len;
-            len++;
-        }
-        if (s[len] && s[len] != L'\n' && cut > 0)
-            len = cut;
-        wchar_t line[D_COLS + 1];
-        StringCchCopyNW(line, D_COLS + 1, s, (size_t)len);
-        put(c, row + lines, col, line, width, fg, bg);
-        s += len;
-        while (*s == L' ' || *s == L'\n') s++;
-    }
-}
-
-static void dos_build(Cells *c)
+static void dos_build(UiCells *c)
 {
     int inner = D_COLS - 2;
-    for (int r = 0; r < D_ROWS; r++)
-        put(c, r, 0, L"", D_COLS, BCYAN, BLUE);
-    for (int col = 1; col < D_COLS - 1; col++) {              /* рамка двойной линией */
-        c->ch[0][col] = L'═';
-        c->ch[D_ROWS - 1][col] = L'═';
-        c->ch[D_BUTTONS_ROW - 1][col] = L'─';
-    }
-    for (int r = 1; r < D_ROWS - 1; r++) {
-        c->ch[r][0] = L'║';
-        c->ch[r][D_COLS - 1] = L'║';
-    }
-    c->ch[0][0] = L'╔';
-    c->ch[0][D_COLS - 1] = L'╗';
-    c->ch[D_ROWS - 1][0] = L'╚';
-    c->ch[D_ROWS - 1][D_COLS - 1] = L'╝';
-    c->ch[D_BUTTONS_ROW - 1][0] = L'╟';
-    c->ch[D_BUTTONS_ROW - 1][D_COLS - 1] = L'╢';
+    ui_cells_clear(c, D_COLS, D_ROWS, BCYAN, BLUE);
+    ui_cells_frame(c, 0, 0, D_ROWS - 1, D_COLS - 1, BCYAN, BLUE);
+    ui_cells_hline(c, D_BUTTONS_ROW - 1, 0, D_COLS - 1, BCYAN, BLUE);
 
     wchar_t title[64];
     StringCchPrintfW(title, 64, L" %s ", title_text());
@@ -460,14 +363,12 @@ static void dos_build(Cells *c)
         work_text(line, 64);
         put(c, 5, 3, line, -1, WHITE, BLUE);
         int bar = inner - 4, filled = bar * w.percent / 100;   /* полоска из █ и ░, как у установщиков DOS */
-        for (int i = 0; i < bar; i++) {
-            c->ch[7][3 + i] = i < filled ? L'█' : L'░';
-            c->fg[7][3 + i] = i < filled ? YELLOW : BCYAN;
-        }
+        for (int i = 0; i < bar; i++)
+            put(c, 7, 3 + i, i < filled ? L"█" : L"░", 1, i < filled ? YELLOW : BCYAN, BLUE);
     } else {
         if (w.state == S_ASK)
             put(c, 4, 3, L"Что нового:", -1, WHITE, BLUE);
-        wrap(c, w.state == S_ASK ? 5 : 4, 3, inner - 4, 6, body_text(), w.state == S_FAILED ? YELLOW : LGREEN, BLUE);
+        ui_cells_wrap(c, w.state == S_ASK ? 5 : 4, 3, inner - 4, 6, body_text(), w.state == S_FAILED ? YELLOW : LGREEN, BLUE);
     }
 
     for (int b = B_MAIN; b <= B_SKIP; b++) {
@@ -484,45 +385,11 @@ static void dos_build(Cells *c)
         put(c, D_ROWS - 1, 3, L" Enter — да · Esc — позже ", -1, BCYAN, BLUE);
 }
 
-static DWORD dib_color(COLORREF c)
-{
-    return ((DWORD)GetRValue(c) << 16) | ((DWORD)GetGValue(c) << 8) | GetBValue(c);
-}
-
 static void dos_paint(HDC dc)
 {
-    static Cells cells;
-    enum { PX_W = D_COLS * VGA_W, PX_H = D_ROWS * VGA_H };
-    BITMAPINFO bi = { 0 };
-    void *bits = NULL;
+    static UiCells cells;
     dos_build(&cells);
-    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
-    bi.bmiHeader.biWidth = PX_W;
-    bi.bmiHeader.biHeight = -PX_H;
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    bi.bmiHeader.biCompression = BI_RGB;
-    HBITMAP screen = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
-    if (!screen)
-        return;
-    DWORD *pixels = bits;
-    for (int r = 0; r < D_ROWS; r++)
-        for (int col = 0; col < D_COLS; col++) {
-            const BYTE *glyph = vga_glyph(cells.ch[r][col]);
-            DWORD fg = dib_color(kVga[cells.fg[r][col]]), bg = dib_color(kVga[cells.bg[r][col]]);
-            for (int y = 0; y < VGA_H; y++) {
-                DWORD *line = pixels + (size_t)(r * VGA_H + y) * PX_W + (size_t)col * VGA_W;
-                for (int x = 0; x < VGA_W; x++)
-                    line[x] = (glyph[y] & (0x80 >> x)) ? fg : bg;
-            }
-        }
-    HDC mem = CreateCompatibleDC(dc);
-    HGDIOBJ old = SelectObject(mem, screen);
-    SetStretchBltMode(dc, COLORONCOLOR);
-    StretchBlt(dc, 0, 0, PX_W * w.scale, PX_H * w.scale, mem, 0, 0, PX_W, PX_H, SRCCOPY);
-    SelectObject(mem, old);
-    DeleteDC(mem);
-    DeleteObject(screen);
+    ui_cells_paint(dc, &cells, w.scale);
 }
 
 /* ================= Выбор вида ================= */
@@ -575,8 +442,7 @@ static void apply_style(int style)
     if (style == UW_STYLE_CLASSIC) {
         classic_fonts();
     } else if (style == UW_STYLE_DOS) {
-        vga_font_load();
-        w.scale = (work.right - work.left >= 1300 && work.bottom - work.top >= 820) ? 2 : 1;
+        w.scale = ui_dos_scale();
     } else {
         main_fonts();
     }

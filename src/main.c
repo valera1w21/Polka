@@ -29,6 +29,8 @@
 #include "update.h"
 #include "update_window.h"
 #include "version.h"
+#include "settings_window.h"
+#include "steam.h"
 
 #define APP_NAME     L"Полка"
 #define WINDOW_CLASS L"Polka.Shelf"
@@ -40,6 +42,11 @@
 #define SET_WELCOMED   L"Welcomed"
 #define SET_THEME      L"Theme"
 #define SET_HOTKEY     L"Hotkey"
+#define SET_ICON_SIZE      L"IconSize"              /* основной вид: 0 маленькие, 1 обычные, 2 крупные */
+#define SET_GAME_PICTURES  L"GamePictures"          /* 0 — чёткие (обложка вместо мелкого значка), 1 — значки Steam */
+#define SET_CORNER_DELAY   L"CornerDelay"           /* 0 быстро, 1 обычно, 2 медленно */
+#define SET_SEARCH_CALC    L"SearchCalculator"      /* 1 — калькулятор в поиске */
+#define SET_SEARCH_WINSET  L"SearchWindowsSettings" /* 1 — раздел «Настройки Windows» в поиске */
 
 enum {
     WM_APP_TRAY = WM_APP + 1, WM_APP_SHOW = WM_APP + 2, WM_APP_FILES = WM_APP + 3,
@@ -47,6 +54,7 @@ enum {
     WM_APP_UPDATE_PROGRESS = WM_APP + 5,  /* проценты загрузки */
     WM_APP_UPDATE_DONE = WM_APP + 6,      /* установка закончилась */
     WM_APP_UPDATE_UI = WM_APP + 7,        /* что нажали в окне обновления */
+    WM_APP_SETTINGS = WM_APP + 8,         /* что нажали в окне настроек */
 };
 enum { TIMER_CORNER = 1, TIMER_DESKTOP = 2, TIMER_STATUS = 3, TIMER_FILES = 4, TIMER_UPDATE = 5, TIMER_PULSE = 6 };
 
@@ -69,6 +77,7 @@ enum {
     ID_ROW_OPEN = 200, ID_ROW_LOCATE, ID_ROW_PIN_FIRST,           /* + группа */
     ID_SEARCH_DIR_ADD = 210, ID_SEARCH_DIR_FIRST,                 /* + номер папки: убрать */
     ID_UPDATE_OPEN = 230, ID_UPDATE_CHECK, ID_UPDATE_AUTO,
+    ID_SETTINGS = 240,
 };
 
 static const Theme *const kThemes[] = { &THEME_MAIN, &THEME_CLASSIC, &THEME_DOS };
@@ -129,6 +138,8 @@ static void trace(const char *what)
 static void shelf_show(void);
 static void shelf_hide(void);
 static void launch_selected(void);
+static void settings_open(void);
+static void settings_refresh(void);
 
 /* ---------- Значок у часов ---------- */
 
@@ -363,7 +374,8 @@ static void set_theme(int index)
     }
     app.theme_index = index;
     app.view.theme = next;
-    update_window_set_style(index);   /* окно обновления — в том же виде (индексы совпадают) */
+    update_window_set_style(index);   /* окна обновления и настроек — в том же виде (индексы совпадают) */
+    settings_refresh();
     app.view.theme->open(&app.view);
     settings_set(SET_THEME, (DWORD)index);
     if (app.visible) {
@@ -811,40 +823,7 @@ static void on_update_ui(WPARAM action)
     }
 }
 
-static HMENU updates_menu(void)
-{
-    wchar_t text[96];
-    HMENU m = CreatePopupMenu();
-    StringCchPrintfW(text, ARRAYSIZE(text), L"Сейчас у тебя %s", POLKA_VERSION);
-    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, text);
-    AppendMenuW(m, MF_STRING, ID_UPDATE_CHECK, L"Проверить сейчас");
-    AppendMenuW(m, MF_STRING | (settings_get(SET_UPDATE_AUTO, 1) ? MF_CHECKED : 0), ID_UPDATE_AUTO,
-                L"Проверять самой (раз в 6 часов)");
-    return m;
-}
-
 /* ---------- Меню ---------- */
-
-/* Подменю «Где искать файлы»: что ищется всегда + твои папки (щелчок — убрать). */
-static HMENU search_dirs_menu(void)
-{
-    HMENU m = CreatePopupMenu();
-    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, L"Всегда: Загрузки, Рабочий стол, Документы");
-    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, L"и индекс поиска Windows");
-    load_search_dirs();
-    if (app.search_dir_count) {
-        AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-        for (int i = 0; i < app.search_dir_count; i++) {
-            wchar_t text[MAX_PATH + 16];
-            StringCchPrintfW(text, ARRAYSIZE(text), L"Не искать в %s", app.search_dirs[i]);
-            AppendMenuW(m, MF_STRING, (UINT_PTR)(ID_SEARCH_DIR_FIRST + i), text);
-        }
-    }
-    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(m, MF_STRING | (app.search_dir_count >= FILESEARCH_DIRS_MAX ? MF_GRAYED : 0),
-                ID_SEARCH_DIR_ADD, L"Искать ещё в папке… (например, диск D:)");
-    return m;
-}
 
 static void add_search_dir(void)
 {
@@ -872,31 +851,9 @@ static void remove_search_dir(int index)
         query_changed();
 }
 
+/* Короткое меню у часов: всё остальное — в окне настроек. */
 static void append_main_items(HMENU menu)
 {
-    static const wchar_t *const kCornerNames[] = {
-        L"Выключен", L"Левый верхний", L"Правый верхний", L"Левый нижний", L"Правый нижний",
-    };
-    HMENU corners = CreatePopupMenu(), themes = CreatePopupMenu(), keys = CreatePopupMenu();
-    for (int c = CORNER_OFF; c <= CORNER_BOTTOM_RIGHT; c++)
-        AppendMenuW(corners, MF_STRING, (UINT_PTR)(ID_CORNER_FIRST + c), kCornerNames[c]);
-    CheckMenuRadioItem(corners, ID_CORNER_FIRST, ID_CORNER_FIRST + CORNER_BOTTOM_RIGHT,
-                       (UINT)(ID_CORNER_FIRST + app.corner_setting), MF_BYCOMMAND);
-    for (int t = 0; t < THEME_COUNT; t++)
-        AppendMenuW(themes, MF_STRING, (UINT_PTR)(ID_THEME_FIRST + t), kThemes[t]->name);
-    CheckMenuRadioItem(themes, ID_THEME_FIRST, ID_THEME_FIRST + THEME_COUNT - 1,
-                       (UINT)(ID_THEME_FIRST + app.theme_index), MF_BYCOMMAND);
-    wchar_t icons_file[MAX_PATH];
-    BOOL own_icons = !settings_get_text(SET_CLASSIC_ICONS, icons_file, MAX_PATH);
-    AppendMenuW(themes, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(themes, MF_STRING | (own_icons ? MF_CHECKED : 0), ID_CLASSIC_ICONS_OWN, L"Значки Классики: свои, в стиле 95");
-    AppendMenuW(themes, MF_STRING | (own_icons ? 0 : MF_CHECKED), ID_CLASSIC_ICONS_FILE, L"Значки Классики из файла…");
-    DWORD hk = settings_get(SET_HOTKEY, 0);
-    for (int k = 0; k < HOTKEY_COUNT; k++)
-        AppendMenuW(keys, MF_STRING, (UINT_PTR)(ID_HOTKEY_FIRST + k), kHotkeys[k].label);
-    CheckMenuRadioItem(keys, ID_HOTKEY_FIRST, ID_HOTKEY_FIRST + HOTKEY_COUNT - 1,
-                       (UINT)(ID_HOTKEY_FIRST + (hk < HOTKEY_COUNT ? hk : 0)), MF_BYCOMMAND);
-
     if (app.update) {
         wchar_t update_text[64];
         StringCchPrintfW(update_text, 64, L"Есть обновление: Полка %s…", app.update->version);
@@ -907,18 +864,7 @@ static void append_main_items(HMENU menu)
     wchar_t open_text[64];
     StringCchPrintfW(open_text, 64, app.view.hotkey[0] ? L"Открыть полку\t%s" : L"Открыть полку", app.view.hotkey);
     AppendMenuW(menu, MF_STRING, ID_OPEN, open_text);
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)themes, L"Вид");
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)keys, app.view.hotkey_busy ? L"Горячая клавиша (сейчас занята!)" : L"Горячая клавиша");
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)corners, L"Угол экрана");
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)search_dirs_menu(), L"Где искать файлы");
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)updates_menu(), L"Обновления");
-    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING | (settings_get(SET_HIDE_ICONS, 1) ? MF_CHECKED : 0),
-                ID_HIDE_ICONS, L"Прятать значки на рабочем столе");
-    AppendMenuW(menu, MF_STRING, ID_UNHIDE, L"Вернуть убранные значки");
-    AppendMenuW(menu, MF_STRING | (settings_autostart_get() ? MF_CHECKED : 0),
-                ID_AUTOSTART, L"Запускать вместе с Windows");
-    AppendMenuW(menu, MF_STRING, ID_DESKTOP_FOLDER, L"Открыть папку рабочего стола");
+    AppendMenuW(menu, MF_STRING, ID_SETTINGS, L"Настройки…\tF9");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING, ID_EXIT, L"Закрыть полку (значки вернутся на стол)");
 }
@@ -1019,6 +965,7 @@ static void do_command(int cmd, const Item *item, int group)
     case ID_UPDATE_OPEN:    update_open_window(); break;
     case ID_UPDATE_CHECK:   update_check(TRUE); break;
     case ID_UPDATE_AUTO:    settings_set(SET_UPDATE_AUTO, !settings_get(SET_UPDATE_AUTO, 1)); break;
+    case ID_SETTINGS:       settings_open(); break;
     case ID_CLASSIC_ICONS_FILE: choose_classic_icons(); break;
     case ID_CLASSIC_ICONS_OWN:
         settings_set_text(SET_CLASSIC_ICONS, NULL);
@@ -1026,6 +973,208 @@ static void do_command(int cmd, const Item *item, int group)
         break;
     default: break;
     }
+}
+
+/* ---------- Окно настроек ----------
+   Строки строятся тут, по текущим значениям; окно только рисует их и
+   сообщает, что нажали (WM_APP_SETTINGS: id строки, шаг -1/0/+1). */
+
+enum {
+    SID_THEME = 1, SID_ICON_SIZE, SID_GAME_PICTURES, SID_CLASSIC_ICONS,
+    SID_HOTKEY, SID_CORNER, SID_CORNER_DELAY,
+    SID_HIDE_ICONS, SID_UNHIDE, SID_DESKTOP_FOLDER,
+    SID_CALC, SID_WINSET, SID_SEARCH_ADD,
+    SID_UPDATE_AUTO, SID_UPDATE_CHECK,
+    SID_AUTOSTART, SID_RESET_GROUPS, SID_EXIT,
+    SID_SEARCH_DIR_FIRST = 100,                   /* + номер своей папки: «не искать здесь» */
+};
+
+static const wchar_t *const kCornerNames[] = {
+    L"Выключен", L"Левый верхний", L"Правый верхний", L"Левый нижний", L"Правый нижний",
+};
+static const wchar_t *const kSizeNames[] = { L"Маленькие", L"Обычные", L"Крупные" };
+static const wchar_t *const kDelayNames[] = { L"Быстро", L"Обычно", L"Медленно" };
+static const int kDelayTicks[] = { 2, 3, 6 };        /* по 100 мс */
+
+static void add_row(SettingRows *r, int id, SettingKind kind, const wchar_t *label, const wchar_t *value, BOOL on)
+{
+    if (r->count >= SETTINGS_ROWS_MAX)
+        return;
+    SettingRow *row = &r->rows[r->count++];
+    ZeroMemory(row, sizeof *row);
+    row->id = id;
+    row->kind = kind;
+    row->on = on;
+    StringCchCopyW(row->label, ARRAYSIZE(row->label), label);
+    if (value)
+        StringCchCopyW(row->value, ARRAYSIZE(row->value), value);
+}
+
+static void build_settings(SettingRows *r)
+{
+    wchar_t text[128], icons_file[MAX_PATH];
+    r->count = 0;
+
+    add_row(r, 0, SR_HEADER, L"Внешний вид", NULL, FALSE);
+    add_row(r, SID_THEME, SR_CHOICE, L"Вид полки", kThemes[app.theme_index]->name, FALSE);
+    add_row(r, SID_ICON_SIZE, SR_CHOICE, L"Размер значков", kSizeNames[app.view.icon_size], FALSE);
+    add_row(r, SID_GAME_PICTURES, SR_CHOICE, L"Картинки игр",
+            settings_get(SET_GAME_PICTURES, 0) ? L"Значки Steam" : L"Чёткие обложки", FALSE);
+    add_row(r, SID_CLASSIC_ICONS, SR_CHOICE, L"Значки Классики",
+            settings_get_text(SET_CLASSIC_ICONS, icons_file, MAX_PATH) ? L"Из файла" : L"Свои, в стиле 95", FALSE);
+
+    add_row(r, 0, SR_HEADER, L"Открытие", NULL, FALSE);
+    DWORD hk = settings_get(SET_HOTKEY, 0);
+    StringCchPrintfW(text, ARRAYSIZE(text), app.view.hotkey_busy ? L"%s (занята!)" : L"%s",
+                     kHotkeys[hk < HOTKEY_COUNT ? hk : 0].label);
+    add_row(r, SID_HOTKEY, SR_CHOICE, L"Горячая клавиша", text, FALSE);
+    add_row(r, SID_CORNER, SR_CHOICE, L"Угол экрана", kCornerNames[app.corner_setting], FALSE);
+    DWORD delay = settings_get(SET_CORNER_DELAY, 1);
+    add_row(r, SID_CORNER_DELAY, SR_CHOICE, L"Задержка в углу", kDelayNames[delay < 3 ? delay : 1], FALSE);
+
+    add_row(r, 0, SR_HEADER, L"Рабочий стол", NULL, FALSE);
+    add_row(r, SID_HIDE_ICONS, SR_TOGGLE, L"Прятать значки на столе", NULL, settings_get(SET_HIDE_ICONS, 1) != 0);
+    add_row(r, SID_UNHIDE, SR_BUTTON, L"Вернуть убранные значки", NULL, FALSE);
+    add_row(r, SID_DESKTOP_FOLDER, SR_BUTTON, L"Открыть папку рабочего стола", NULL, FALSE);
+
+    add_row(r, 0, SR_HEADER, L"Поиск", NULL, FALSE);
+    add_row(r, SID_CALC, SR_TOGGLE, L"Калькулятор", NULL, settings_get(SET_SEARCH_CALC, 1) != 0);
+    add_row(r, SID_WINSET, SR_TOGGLE, L"Настройки Windows в поиске", NULL, settings_get(SET_SEARCH_WINSET, 1) != 0);
+    load_search_dirs();
+    for (int i = 0; i < app.search_dir_count; i++)
+        add_row(r, SID_SEARCH_DIR_FIRST + i, SR_BUTTON, L"Не искать в папке", app.search_dirs[i], FALSE);
+    add_row(r, SID_SEARCH_ADD, SR_BUTTON, L"Искать ещё в папке…", L"Загрузки, стол и Документы — всегда",
+            FALSE);
+
+    add_row(r, 0, SR_HEADER, L"Обновления", NULL, FALSE);
+    add_row(r, SID_UPDATE_AUTO, SR_TOGGLE, L"Проверять самой (раз в 6 часов)", NULL, settings_get(SET_UPDATE_AUTO, 1) != 0);
+    if (app.update)
+        StringCchPrintfW(text, ARRAYSIZE(text), L"есть %s", app.update->version);
+    else
+        StringCchPrintfW(text, ARRAYSIZE(text), L"у тебя %s", POLKA_VERSION);
+    add_row(r, SID_UPDATE_CHECK, SR_BUTTON, app.update ? L"Обновить…" : L"Проверить сейчас", text, FALSE);
+
+    add_row(r, 0, SR_HEADER, L"Система", NULL, FALSE);
+    add_row(r, SID_AUTOSTART, SR_TOGGLE, L"Запускать вместе с Windows", NULL, settings_autostart_get());
+    add_row(r, SID_RESET_GROUPS, SR_BUTTON, L"Разложить по группам заново", L"забыть переносы", FALSE);
+    add_row(r, SID_EXIT, SR_BUTTON, L"Закрыть Полку", L"значки вернутся на стол", FALSE);
+    r->rows[r->count - 1].danger = TRUE;
+}
+
+static void settings_refresh(void)
+{
+    static SettingRows rows;
+    if (!settings_window_open())
+        return;
+    build_settings(&rows);
+    settings_window_update(&rows, app.theme_index);
+}
+
+static void settings_open(void)
+{
+    static SettingRows rows;
+    build_settings(&rows);
+    settings_window_show(app.inst, app.hwnd, WM_APP_SETTINGS, app.view.dpi, app.theme_index, &rows);
+}
+
+/* Применить то, что в настройках, — при запуске и после изменений. */
+static void apply_preferences(void)
+{
+    DWORD size = settings_get(SET_ICON_SIZE, 1), delay = settings_get(SET_CORNER_DELAY, 1);
+    app.view.icon_size = size < 3 ? (int)size : 1;
+    corner_set_dwell(kDelayTicks[delay < 3 ? delay : 1]);
+    steam_set_prefer_icon(settings_get(SET_GAME_PICTURES, 0) != 0);
+    search_set_options(settings_get(SET_SEARCH_CALC, 1) != 0, settings_get(SET_SEARCH_WINSET, 1) != 0);
+}
+
+/* Шаг по кругу: (value + step) в пределах 0..count-1. */
+static DWORD cycle(DWORD value, int step, int count)
+{
+    int v = ((int)value + step) % count;
+    return (DWORD)(v < 0 ? v + count : v);
+}
+
+static void toggle_setting(const wchar_t *name, DWORD fallback)
+{
+    settings_set(name, settings_get(name, fallback) ? 0 : 1);
+}
+
+static void on_setting(int id, int step)
+{
+    switch (id) {
+    case SID_THEME:
+        set_theme((int)cycle((DWORD)app.theme_index, step, THEME_COUNT));
+        break;
+    case SID_ICON_SIZE:
+        settings_set(SET_ICON_SIZE, cycle((DWORD)app.view.icon_size, step, 3));
+        apply_preferences();
+        rebuild();
+        break;
+    case SID_GAME_PICTURES:
+        settings_set(SET_GAME_PICTURES, cycle(settings_get(SET_GAME_PICTURES, 0), step, 2));
+        apply_preferences();
+        steam_forget_pictures();                /* картинки перечитаются уже по-новому */
+        items_scan(&app.items);
+        rebuild();
+        break;
+    case SID_CLASSIC_ICONS: {
+        wchar_t file[MAX_PATH];
+        if (settings_get_text(SET_CLASSIC_ICONS, file, MAX_PATH))
+            do_command(ID_CLASSIC_ICONS_OWN, NULL, -1);
+        else
+            do_command(ID_CLASSIC_ICONS_FILE, NULL, -1);
+        break;
+    }
+    case SID_HOTKEY:
+        do_command(ID_HOTKEY_FIRST + (int)cycle(settings_get(SET_HOTKEY, 0), step, HOTKEY_COUNT), NULL, -1);
+        break;
+    case SID_CORNER:
+        do_command(ID_CORNER_FIRST + (int)cycle((DWORD)app.corner_setting, step, CORNER_BOTTOM_RIGHT + 1), NULL, -1);
+        break;
+    case SID_CORNER_DELAY:
+        settings_set(SET_CORNER_DELAY, cycle(settings_get(SET_CORNER_DELAY, 1), step, 3));
+        apply_preferences();
+        break;
+    case SID_HIDE_ICONS:     do_command(ID_HIDE_ICONS, NULL, -1); break;
+    case SID_UNHIDE:         do_command(ID_UNHIDE, NULL, -1); break;
+    case SID_DESKTOP_FOLDER: do_command(ID_DESKTOP_FOLDER, NULL, -1); break;
+    case SID_CALC:
+        toggle_setting(SET_SEARCH_CALC, 1);
+        apply_preferences();
+        break;
+    case SID_WINSET:
+        toggle_setting(SET_SEARCH_WINSET, 1);
+        apply_preferences();
+        break;
+    case SID_SEARCH_ADD:     add_search_dir(); break;
+    case SID_UPDATE_AUTO:    do_command(ID_UPDATE_AUTO, NULL, -1); break;
+    case SID_UPDATE_CHECK:
+        if (app.update)
+            update_open_window();
+        else
+            update_check(TRUE);
+        break;
+    case SID_AUTOSTART:      do_command(ID_AUTOSTART, NULL, -1); break;
+    case SID_RESET_GROUPS:
+        /* Это нельзя отменить — спросить. */
+        if (MessageBoxW(settings_window_hwnd(), L"Забыть все переносы между группами?\n"
+                        L"Значки разложатся заново, как в первый раз.", L"Полка",
+                        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES) {
+            settings_sub_clear(SUB_GROUPS);
+            items_scan(&app.items);
+            rebuild();
+        }
+        break;
+    case SID_EXIT:
+        settings_window_close();
+        quit(TRUE);
+        return;
+    default:
+        if (id >= SID_SEARCH_DIR_FIRST && id < SID_SEARCH_DIR_FIRST + FILESEARCH_DIRS_MAX)
+            remove_search_dir(id - SID_SEARCH_DIR_FIRST);
+        break;
+    }
+    settings_refresh();
 }
 
 static void show_main_menu(POINT screen)
@@ -1123,13 +1272,7 @@ static void fkey(int n)
     case 6:  locate_item(item); break;
     case 7:  add_to_shelf(FALSE, current_group()); break;
     case 8:  remove_item(item); break;
-    case 9: {
-        RECT r;
-        GetWindowRect(app.hwnd, &r);
-        POINT pt = { r.left + 40, r.top + 40 };
-        show_main_menu(pt);
-        break;
-    }
+    case 9:  settings_open(); break;
     case 10: shelf_hide(); break;
     default: break;
     }
@@ -1329,14 +1472,11 @@ static void on_click(POINT pt, BOOL dbl)
         set_theme((app.theme_index + 1) % THEME_COUNT);
         pulse_start(HIT_VIEW, 0, 0);
         break;
-    case HIT_SETTINGS: {
-        POINT at;
+    case HIT_SETTINGS:
         pulse_start(HIT_SETTINGS, 0, 0);
-        UpdateWindow(app.hwnd);                    /* показать нажатие до того, как откроется меню */
-        GetCursorPos(&at);
-        show_main_menu(at);
+        UpdateWindow(app.hwnd);                    /* показать нажатие до того, как откроется окно */
+        settings_open();
         break;
-    }
     case HIT_KEY:   fkey(h.key); break;
     case HIT_CLOSE: shelf_hide(); break;
     default: break;
@@ -1501,6 +1641,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_APP_UPDATE_PROGRESS: update_window_progress((int)wp); return 0;
     case WM_APP_UPDATE_DONE:     update_window_finished((BOOL)wp, (const wchar_t *)lp); return 0;
     case WM_APP_UPDATE_UI:       on_update_ui(wp); return 0;
+    case WM_APP_SETTINGS:        on_setting((int)wp, (int)lp); return 0;
 #ifdef POLKA_TEST
     case WM_APP + 9:   /* тесты: выполнить пункт меню по номеру */
         do_command((int)wp, selected_item(), current_group());
@@ -1624,6 +1765,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     app.corner_setting = (Corner)settings_get(SET_CORNER, CORNER_TOP_LEFT);
     if (app.corner_setting > CORNER_BOTTOM_RIGHT)
         app.corner_setting = CORNER_TOP_LEFT;
+    apply_preferences();
     app.tray_icon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON,
                                       GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
 

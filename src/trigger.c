@@ -2,6 +2,13 @@
 #include <shellapi.h>
 #include "trigger.h"
 
+static int g_dwell_ticks = CORNER_DWELL_TICKS;
+
+void corner_set_dwell(int ticks)
+{
+    g_dwell_ticks = ticks < 1 ? 1 : ticks;
+}
+
 #define ZONE 2
 
 BOOL corner_hit(Corner corner, POINT pt, const RECT *m)
@@ -29,7 +36,7 @@ BOOL corner_tick(CornerState *s, BOOL in_zone, BOOL blocked)
         s->dwell = 0;
         return FALSE;
     }
-    if (++s->dwell >= CORNER_DWELL_TICKS) {
+    if (++s->dwell >= g_dwell_ticks) {
         s->dwell = 0;
         s->armed = FALSE;
         return TRUE;

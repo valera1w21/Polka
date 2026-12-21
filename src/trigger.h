@@ -6,8 +6,11 @@ typedef enum {
     CORNER_OFF, CORNER_TOP_LEFT, CORNER_TOP_RIGHT, CORNER_BOTTOM_LEFT, CORNER_BOTTOM_RIGHT
 } Corner;
 
-/* Сколько тиков таймера (по 100 мс) мышь должна простоять в углу. */
+/* Сколько тиков таймера (по 100 мс) мышь должна простоять в углу — по умолчанию. */
 #define CORNER_DWELL_TICKS 3
+
+/* Поменять задержку угла (в тиках по 100 мс): быстро 2, обычно 3, медленно 6. */
+void corner_set_dwell(int ticks);
 
 typedef struct {
     int  dwell;  /* сколько тиков подряд мышь в углу */

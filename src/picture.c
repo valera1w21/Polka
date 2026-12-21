@@ -183,6 +183,17 @@ static HBITMAP scaled(HBITMAP from, int size)
     return bmp;
 }
 
+void picture_forget_scaled(void)
+{
+    for (int i = 0; i < SCALED_MAX; i++) {
+        if (g_scaled[i].bmp)
+            DeleteObject(g_scaled[i].bmp);
+        g_scaled[i].from = NULL;
+        g_scaled[i].bmp = NULL;
+    }
+    g_scaled_next = 0;
+}
+
 void picture_draw(HDC dc, HBITMAP bmp, int x, int y, int w, int h)
 {
     BITMAP info;

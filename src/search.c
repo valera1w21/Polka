@@ -54,6 +54,14 @@ static void parent_of(const wchar_t *path, wchar_t *out)
         *slash = 0;
 }
 
+static BOOL g_calculator = TRUE, g_windows_settings = TRUE;
+
+void search_set_options(BOOL calculator, BOOL windows_settings)
+{
+    g_calculator = calculator;
+    g_windows_settings = windows_settings;
+}
+
 static void add_calc(Search *s, const wchar_t *query)
 {
     double v;
@@ -230,11 +238,13 @@ void search_build(Search *s, const wchar_t *query, const ItemList *items, const 
     s->sel = -1;
     if (!query[0])
         return;
-    add_calc(s, query);
+    if (g_calculator)
+        add_calc(s, query);
     add_shelf(s, query, items);
     add_apps(s, query, apps);
     add_files(s, query, files, files_pending);
-    add_settings(s, query);
+    if (g_windows_settings)
+        add_settings(s, query);
 
     for (int i = 0; i < s->count && keep_target[0]; i++)
         if (s->rows[i].kind == keep_kind && lstrcmpiW(s->rows[i].target, keep_target) == 0)

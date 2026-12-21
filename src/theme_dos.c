@@ -25,7 +25,7 @@ static const int kPanelW[GROUP_COUNT] = { 27, 26, 27 };
 static const wchar_t *const kPath[GROUP_COUNT] = { L"C:\\ПОЛКА\\ИГРЫ", L"C:\\ПОЛКА\\КОД", L"C:\\ПОЛКА\\ПРОЧЕЕ" };
 static const wchar_t kMenu[] = L"  Полка    Вид    Группа    Поиск    Настройки";
 static const wchar_t *const kKeys[10] = {
-    L"Помощь", L"Вид", L"Поиск", L"Группа", L"Пуск", L"Папка", L"Добав", L"Убрать", L"Меню", L"Выход",
+    L"Помощь", L"Вид", L"Поиск", L"Группа", L"Пуск", L"Папка", L"Добав", L"Убрать", L"Настр", L"Выход",
 };
 
 typedef struct {

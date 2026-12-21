@@ -8,7 +8,7 @@
 enum {
     W = 900, H = 540, SIDEBAR = 200, PAD = 18,
     SEARCH_H = 38, TITLE_Y = 70, GRID_Y = 100,
-    CELL_H = 100, PER_ROW = 6, ROWS = 4, TAB_H = 38, TABS_Y = 58,
+    TAB_H = 38, TABS_Y = 58, GRID_H = 400,
 };
 
 #define C_BG       RGB(23, 24, 29)
@@ -48,8 +48,18 @@ static void close_(View *v)
 }
 
 static SIZE size_(const View *v) { SIZE s = { px(v, W), px(v, H) }; return s; }
-static int per_row_(const View *v) { (void)v; return PER_ROW; }
-static int rows_(const View *v) { (void)v; return ROWS; }
+/* Размер значков (настройка): маленькие, обычные, крупные — сетка подстраивается. */
+static const struct { int icon, cell_h, per_row, rows; } kSizes[3] = {
+    { 36, 80, 7, 5 },       /* маленькие */
+    { 48, 100, 6, 4 },      /* обычные */
+    { 64, 133, 5, 3 },      /* крупные */
+};
+
+static int size_index(const View *v) { return v->icon_size >= 0 && v->icon_size < 3 ? v->icon_size : 1; }
+static int per_row_(const View *v) { return kSizes[size_index(v)].per_row; }
+static int rows_(const View *v) { return kSizes[size_index(v)].rows; }
+static int cell_h(const View *v) { return px(v, kSizes[size_index(v)].cell_h); }
+static int icon_px(const View *v) { return px(v, kSizes[size_index(v)].icon); }
 
 static RECT tab_rect(const View *v, int tab)
 {
@@ -73,11 +83,11 @@ static RECT settings_button(const View *v)
 
 static RECT grid_rect(const View *v)
 {
-    RECT r = { px(v, SIDEBAR + PAD), px(v, GRID_Y), px(v, W - PAD), px(v, GRID_Y + ROWS * CELL_H) };
+    RECT r = { px(v, SIDEBAR + PAD), px(v, GRID_Y), px(v, W - PAD), px(v, GRID_Y + GRID_H) };
     return r;
 }
 
-static int cell_w(const View *v) { RECT g = grid_rect(v); return (g.right - g.left) / PER_ROW; }
+static int cell_w(const View *v) { RECT g = grid_rect(v); return (g.right - g.left) / per_row_(v); }
 
 static void paint_sidebar(const View *v, HDC dc)
 {
@@ -162,10 +172,11 @@ static void paint_grid(const View *v, HDC dc)
         return;
     }
 
-    int cw = cell_w(v), ch = px(v, CELL_H), first = m->scroll[pane] * PER_ROW;
-    for (int k = first; k < n && k < first + ROWS * PER_ROW; k++) {
+    int per_row = per_row_(v), rows = rows_(v);
+    int cw = cell_w(v), ch = cell_h(v), first = m->scroll[pane] * per_row;
+    for (int k = first; k < n && k < first + rows * per_row; k++) {
         const Item *it = &v->list->items[m->idx[pane][k]];
-        RECT cell = { g.left + (k % PER_ROW) * cw, g.top + (k / PER_ROW - m->scroll[pane]) * ch, 0, 0 };
+        RECT cell = { g.left + (k % per_row) * cw, g.top + (k / per_row - m->scroll[pane]) * ch, 0, 0 };
         cell.right = cell.left + cw;
         cell.bottom = cell.top + ch;
         RECT bg = cell;
@@ -181,18 +192,18 @@ static void paint_grid(const View *v, HDC dc)
             fill_round(dc, &bg, C_HOVER, px(v, 12));
         }
         /* Значок растёт вместе с масштабом экрана (125%, 150%...) — картинки грузятся крупными, поэтому не мылятся. */
-        int isz = px(v, 48);
+        int isz = icon_px(v);
         draw_item_icon(v, dc, it, cell.left + (cw - isz) / 2, cell.top + px(v, 10) + px(v, 2) * flash / 255, isz);
         RECT label = { cell.left + px(v, 6), cell.top + px(v, 10) + isz + px(v, 6), cell.right - px(v, 6), cell.bottom - px(v, 4) };
         text_out(dc, v->font[F_LABEL], C_TEXT, it->name, &label,
                  DT_CENTER | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
     }
 
-    int rows_total = (n + PER_ROW - 1) / PER_ROW;
-    if (rows_total > ROWS) {
+    int rows_total = (n + per_row - 1) / per_row;
+    if (rows_total > rows) {
         int h = g.bottom - g.top;
         RECT bar = { g.right + px(v, 4), g.top + h * m->scroll[pane] / rows_total, g.right + px(v, 8), 0 };
-        bar.bottom = bar.top + h * ROWS / rows_total;
+        bar.bottom = bar.top + h * rows / rows_total;
         fill_round(dc, &bar, C_SCROLL, px(v, 4));
     }
 }
@@ -316,9 +327,9 @@ static Hit hit_(const View *v, POINT pt)
     if (!PtInRect(&g, pt))
         return h;
     int col = (pt.x - g.left) / cell_w(v);
-    int row = (pt.y - g.top) / px(v, CELL_H) + v->model.scroll[v->model.pane];
-    int k = row * PER_ROW + col;
-    if (col < PER_ROW && k < v->model.count[v->model.pane]) {
+    int row = (pt.y - g.top) / cell_h(v) + v->model.scroll[v->model.pane];
+    int k = row * per_row_(v) + col;
+    if (col < per_row_(v) && k < v->model.count[v->model.pane]) {
         h.kind = HIT_ITEM;
         h.pane = v->model.pane;
         h.pos = k;

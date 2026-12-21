@@ -53,6 +53,7 @@ struct View {
     HIMAGELIST      icons256, icons48, icons32, icons16;   /* системные значки разных размеров */
     HFONT           font[4];        /* у каждого вида свои */
     Pulse           pulse;          /* вспышка после щелчка (level 0 — нет) */
+    int             icon_size;      /* основной вид: 0 — маленькие, 1 — обычные, 2 — крупные */
 };
 
 extern const Theme THEME_MAIN, THEME_CLASSIC, THEME_DOS;

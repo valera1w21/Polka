@@ -37,6 +37,9 @@ void search_build(Search *s, const wchar_t *query, const ItemList *items, const 
                   const FileResults *files, BOOL files_pending);
 void search_free(Search *s);
 
+/* Что показывать в поиске (из настроек): калькулятор и раздел «Настройки Windows». */
+void search_set_options(BOOL calculator, BOOL windows_settings);
+
 const wchar_t *search_section_title(Section sec);
 const Row     *search_selected(const Search *s);
 

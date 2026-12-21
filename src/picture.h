@@ -22,3 +22,6 @@ void picture_draw(HDC dc, HBITMAP bmp, int x, int y, int w, int h);
    NULL, если внутри значка нарисовано меньше min_side точек: Windows отдаёт
    маленький значок в углу большого холста, растягивать такой — мыло. */
 HBITMAP picture_from_icon(HICON icon, int size, int min_side);
+
+/* Забыть уменьшенные копии (картинки перечитываются — старые больше не нужны). */
+void picture_forget_scaled(void);
