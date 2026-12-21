@@ -145,6 +145,12 @@ static RECT view_button(const View *v)
     return r;
 }
 
+static RECT settings_button(const View *v)
+{
+    RECT r = { px(v, W - 4 - 18 - 6 - 70 - 4 - 80), px(v, 4), px(v, W - 4 - 18 - 6 - 70 - 4), px(v, 4 + 16) };
+    return r;
+}
+
 static void button(const View *v, HDC dc, RECT r, const wchar_t *text)
 {
     fill_rect(dc, &r, C_FACE);
@@ -313,6 +319,7 @@ static void paint_(const View *v, HDC dc, const RECT *rc)
     fill_rect(dc, &title, C_NAVY);
     RECT tt = { title.left + px(v, 6), title.top, title.right, title.bottom };
     text_out(dc, v->font[F_BOLD], C_WHITE, L"Полка", &tt, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    button(v, dc, settings_button(v), L"Настройки");
     button(v, dc, view_button(v), L"Вид (F2)");
     button(v, dc, close_button(v), L"×");
 
@@ -357,6 +364,8 @@ static Hit hit_(const View *v, POINT pt)
     if (PtInRect(&b, pt)) { h.kind = HIT_CLOSE; return h; }
     b = view_button(v);
     if (PtInRect(&b, pt)) { h.kind = HIT_VIEW; return h; }
+    b = settings_button(v);
+    if (PtInRect(&b, pt)) { h.kind = HIT_SETTINGS; return h; }
     if (v->search) {
         RECT box = list_rect(v);
         int top = box.top + px(v, 2) + px(v, LIST_HEAD_H) + px(v, 2);

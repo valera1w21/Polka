@@ -355,6 +355,7 @@ static void set_theme(int index)
     }
     app.theme_index = index;
     app.view.theme = next;
+    update_window_set_style(index);   /* окно обновления — в том же виде (индексы совпадают) */
     app.view.theme->open(&app.view);
     settings_set(SET_THEME, (DWORD)index);
     if (app.visible) {
@@ -727,7 +728,7 @@ static void update_check(BOOL manual)
 static void update_open_window(void)
 {
     if (app.update)
-        update_window_show(app.inst, app.hwnd, WM_APP_UPDATE_UI, app.update, app.view.dpi);
+        update_window_show(app.inst, app.hwnd, WM_APP_UPDATE_UI, app.update, app.view.dpi, app.theme_index);
 }
 
 static void on_update_checked(WPARAM result, LPARAM lp)
@@ -1250,6 +1251,12 @@ static void on_click(POINT pt, BOOL dbl)
         InvalidateRect(app.hwnd, NULL, FALSE);
         break;
     case HIT_VIEW:  set_theme((app.theme_index + 1) % THEME_COUNT); break;
+    case HIT_SETTINGS: {
+        POINT at;
+        GetCursorPos(&at);
+        show_main_menu(at);
+        break;
+    }
     case HIT_KEY:   fkey(h.key); break;
     case HIT_CLOSE: shelf_hide(); break;
     default: break;

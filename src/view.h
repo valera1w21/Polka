@@ -8,7 +8,7 @@
 #include "model.h"
 #include "search.h"
 
-typedef enum { HIT_NONE, HIT_ITEM, HIT_PANE, HIT_VIEW, HIT_KEY, HIT_CLOSE, HIT_BACKGROUND, HIT_ROW } HitKind;
+typedef enum { HIT_NONE, HIT_ITEM, HIT_PANE, HIT_VIEW, HIT_KEY, HIT_CLOSE, HIT_BACKGROUND, HIT_ROW, HIT_SETTINGS } HitKind;
 
 typedef struct {
     HitKind kind;

@@ -36,5 +36,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # checkout приносит тег без текста — забираем его целиком, чтобы
+          # в «Что нового» попал текст тега, а не сообщение коммита
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           gh release create "$GITHUB_REF_NAME" build/Polka.exe build/Polka.exe.sig \
             --title "Полка ${GITHUB_REF_NAME#v}" --notes-from-tag

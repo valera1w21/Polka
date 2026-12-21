@@ -58,9 +58,16 @@ static RECT tab_rect(const View *v, int tab)
     return r;
 }
 
+/* Внизу слева две кнопки рядом: «Вид» и «Настройки». */
 static RECT view_button(const View *v)
 {
-    RECT r = { px(v, 12), px(v, H - 16 - 34), px(v, SIDEBAR - 12), px(v, H - 16) };
+    RECT r = { px(v, 12), px(v, H - 16 - 34), px(v, SIDEBAR / 2 - 3), px(v, H - 16) };
+    return r;
+}
+
+static RECT settings_button(const View *v)
+{
+    RECT r = { px(v, SIDEBAR / 2 + 3), px(v, H - 16 - 34), px(v, SIDEBAR - 12), px(v, H - 16) };
     return r;
 }
 
@@ -105,7 +112,10 @@ static void paint_sidebar(const View *v, HDC dc)
              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     RECT b = view_button(v);
     frame_rect(dc, &b, C_BORDER, px(v, 1));
-    text_out(dc, v->font[F_LABEL], C_TEXT, L"Вид: основной  (F2)", &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    text_out(dc, v->font[F_LABEL], C_TEXT, L"Вид  F2", &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    b = settings_button(v);
+    frame_rect(dc, &b, C_BORDER, px(v, 1));
+    text_out(dc, v->font[F_LABEL], C_TEXT, L"Настройки", &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
 static void paint_search(const View *v, HDC dc)
@@ -273,6 +283,8 @@ static Hit hit_(const View *v, POINT pt)
         RECT area = list_rect(v);
         RECT b = view_button(v);
         if (PtInRect(&b, pt)) { h.kind = HIT_VIEW; return h; }
+        b = settings_button(v);
+        if (PtInRect(&b, pt)) { h.kind = HIT_SETTINGS; return h; }
         if (!PtInRect(&area, pt))
             return h;
         int i = v->search->scroll + (pt.y - area.top) / px(v, ROW_H);
@@ -288,6 +300,8 @@ static Hit hit_(const View *v, POINT pt)
     }
     RECT b = view_button(v);
     if (PtInRect(&b, pt)) { h.kind = HIT_VIEW; return h; }
+    b = settings_button(v);
+    if (PtInRect(&b, pt)) { h.kind = HIT_SETTINGS; return h; }
 
     RECT g = grid_rect(v);
     if (!PtInRect(&g, pt))

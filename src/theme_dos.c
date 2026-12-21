@@ -319,7 +319,7 @@ static Hit hit_(const View *v, POINT pt)
     if (row == 0) {
         static const struct { const wchar_t *word; HitKind kind; int key; } kMenuHits[] = {
             { L"Полка", HIT_KEY, 9 }, { L"Вид", HIT_VIEW, 0 }, { L"Группа", HIT_KEY, 4 },
-            { L"Поиск", HIT_KEY, 3 }, { L"Настройки", HIT_KEY, 9 },
+            { L"Поиск", HIT_KEY, 3 }, { L"Настройки", HIT_SETTINGS, 0 },
         };
         for (size_t i = 0; i < ARRAYSIZE(kMenuHits); i++) {
             int at = (int)(wcsstr(kMenu, kMenuHits[i].word) - kMenu);
