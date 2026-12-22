@@ -17,7 +17,10 @@ enum {
 enum { UW_STYLE_MAIN, UW_STYLE_CLASSIC, UW_STYLE_DOS };
 
 /* Показать окно. Выбор приходит главному окну: PostMessage(owner, msg, UW_*, 0). */
-void update_window_show(HINSTANCE inst, HWND owner, UINT msg, const UpdateInfo *info, int dpi, int style);
+/* activate: TRUE — окно сразу в руках (нажал сам); FALSE — появляется поверх
+   всех, но фокус не забирает: что печатал — то и печатаешь. */
+void update_window_show(HINSTANCE inst, HWND owner, UINT msg, const UpdateInfo *info, int dpi, int style,
+                        BOOL activate);
 void update_window_set_style(int style);          /* сменили вид полки — окно тоже */
 void update_window_progress(int percent);         /* 0..100 — идёт установка */
 void update_window_finished(BOOL ok, const wchar_t *error);

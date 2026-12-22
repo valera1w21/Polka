@@ -557,7 +557,8 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT m, WPARAM wp, LPARAM lp)
     return DefWindowProcW(hwnd, m, wp, lp);
 }
 
-void update_window_show(HINSTANCE inst, HWND owner, UINT msg, const UpdateInfo *info, int dpi, int style)
+void update_window_show(HINSTANCE inst, HWND owner, UINT msg, const UpdateInfo *info, int dpi, int style,
+                        BOOL activate)
 {
     ui_register_class(inst, L"Polka.Update", proc);
     w.owner = owner;
@@ -575,8 +576,12 @@ void update_window_show(HINSTANCE inst, HWND owner, UINT msg, const UpdateInfo *
         sys_dwm_set_attribute(w.hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
     }
     apply_style(style);
-    ShowWindow(w.hwnd, SW_SHOW);
-    SetForegroundWindow(w.hwnd);
+    if (activate) {
+        ShowWindow(w.hwnd, SW_SHOW);
+        SetForegroundWindow(w.hwnd);
+    } else {
+        ShowWindow(w.hwnd, SW_SHOWNOACTIVATE);
+    }
 }
 
 void update_window_set_style(int style)

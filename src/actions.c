@@ -258,7 +258,7 @@ void action_set_hotkey(DWORD index)
     if (app.view.hotkey_busy) {
         wchar_t msg[160];
         StringCchPrintfW(msg, ARRAYSIZE(msg), L"%s уже занято другой программой. Выбери другое сочетание.", app.view.hotkey);
-        tray_note(L"Горячая клавиша занята", msg, NOTE_PLAIN);
+        tray_note(L"Горячая клавиша занята", msg);
     }
     InvalidateRect(app.hwnd, NULL, FALSE);
 }

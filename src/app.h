@@ -9,7 +9,8 @@
      settings_page.c — окно настроек: какие строки показать и что делает каждая;
      app_update.c    — проверка и установка обновлений.
    Части без общего состояния живут отдельно: prefs (настройки), tray (значок
-   у часов), hotkey, glazok, search_dirs, pick (окна выбора файла) и другие. */
+   у часов), after_game («после игры»), hotkey, glazok, search_dirs, pick
+   (окна выбора файла) и другие. */
 #pragma once
 #include <windows.h>
 #include "items.h"

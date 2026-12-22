@@ -9,6 +9,9 @@
 # Первая строка описания станет названием выпуска («Полка 1.3.2 — Значки»),
 # всё описание — текстом «Что нового» в окне обновления. Дальше GitHub сам
 # соберёт Polka.exe, подпишет и выложит — Полки увидят обновление.
+#
+# С телефона то же самое — кнопкой на GitHub: Actions → «Выпуск» → Run workflow
+# (см. .github/workflows/release.yml).
 set -euo pipefail
 KIND="${1:?что выпускаем: patch, minor, major или номер вроде 1.3.2}"
 NOTES="${2:?напиши в кавычках, что нового}"
@@ -23,24 +26,9 @@ fi
 
 git fetch --tags --quiet origin
 LAST="$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n1)"
-LAST="${LAST#v}"
-LAST="${LAST:-0.0.0}"
-IFS=. read -r MAJOR MINOR PATCH <<< "$LAST"
-PATCH="${PATCH:-0}"
-case "$KIND" in
-    patch) VERSION="$MAJOR.$MINOR.$((PATCH + 1))" ;;
-    minor) VERSION="$MAJOR.$((MINOR + 1)).0" ;;
-    major) VERSION="$((MAJOR + 1)).0.0" ;;
-    *)     VERSION="$KIND" ;;
-esac
-if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Не понял, какую версию: '$KIND'. Нужно patch, minor, major или номер вроде 1.3.2"; exit 1
-fi
-if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
-    echo "Версия $VERSION уже есть. Возьми следующую (patch сам посчитает)."; exit 1
-fi
+VERSION="$(bash tools/next_version.sh "$KIND")"
 
-echo "Было: $LAST  →  выпускаю: $VERSION — $NOTES"
+echo "Было: ${LAST:-ничего}  →  выпускаю: $VERSION — $NOTES"
 git tag -a "v$VERSION" -m "$NOTES"
 git push origin "v$VERSION"
 echo "Тег v$VERSION отправлен. Сборка идёт тут: https://github.com/valera1w21/Polka/actions"

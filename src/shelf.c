@@ -285,11 +285,6 @@ void shelf_show(void)
     search_dirs_load(&app.search_dirs);
     app.visible = TRUE;
     shelf_query_changed();
-    if (app.update) {
-        wchar_t hint[128];
-        StringCchPrintfW(hint, ARRAYSIZE(hint), L"Есть обновление %s — правая кнопка по значку у часов", app.update->version);
-        shelf_status(hint);
-    }
     stats_start();
     place_window();
     InvalidateRect(app.hwnd, NULL, FALSE);

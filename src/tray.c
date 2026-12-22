@@ -2,21 +2,18 @@
 #include <shellapi.h>
 #include <strsafe.h>
 #include "tray.h"
-#include "trigger.h"
+#include "after_game.h"
 
-#define TRAY_ID        1
-#define QUIET_CHECK_MS 2000    /* игра ещё идёт? — проверяем раз в 2 секунды */
+#define TRAY_ID 1
 
 static struct {
     HWND     hwnd;
     UINT     msg;
     HICON    icon;
     BOOL     quiet;            /* «не беспокоить» во время игры включено */
-    NoteKind last;             /* последняя показанная подсказка */
-    BOOL     waiting;          /* есть отложенная подсказка */
-    NoteKind waiting_kind;
+    wchar_t  last[64];         /* заголовок последней показанной подсказки */
+    BOOL     waiting;          /* есть подсказка, отложенная до конца игры */
     wchar_t  waiting_title[64], waiting_text[256];
-    DWORD    checked_at;       /* когда последний раз смотрели, идёт ли игра */
 } t;
 
 static void fill(NOTIFYICONDATAW *nid)
@@ -55,7 +52,7 @@ void tray_remove(void)
     Shell_NotifyIconW(NIM_DELETE, &nid);
 }
 
-static void show_now(const wchar_t *title, const wchar_t *text, NoteKind kind)
+static void show_now(const wchar_t *title, const wchar_t *text)
 {
     NOTIFYICONDATAW nid;
     fill(&nid);
@@ -64,41 +61,34 @@ static void show_now(const wchar_t *title, const wchar_t *text, NoteKind kind)
     StringCchCopyW(nid.szInfoTitle, ARRAYSIZE(nid.szInfoTitle), title);
     StringCchCopyW(nid.szInfo, ARRAYSIZE(nid.szInfo), text);
     Shell_NotifyIconW(NIM_MODIFY, &nid);
-    t.last = kind;
+    StringCchCopyW(t.last, ARRAYSIZE(t.last), title);
 }
 
-void tray_note(const wchar_t *title, const wchar_t *text, NoteKind kind)
+static void show_waiting(void)
 {
-    if (!t.quiet || !fullscreen_app_in_front()) {
-        show_now(title, text, kind);
+    if (!t.waiting)
+        return;
+    t.waiting = FALSE;
+    show_now(t.waiting_title, t.waiting_text);
+}
+
+void tray_note(const wchar_t *title, const wchar_t *text)
+{
+    if (!t.quiet) {
+        show_now(title, text);
         return;
     }
-    /* Ждёт одна подсказка — самая свежая. Но «есть обновление» простой
-       подсказкой не затираем: про обновление важнее. */
-    if (t.waiting && t.waiting_kind == NOTE_UPDATE && kind != NOTE_UPDATE)
-        return;
-    StringCchCopyW(t.waiting_title, ARRAYSIZE(t.waiting_title), title);
+    StringCchCopyW(t.waiting_title, ARRAYSIZE(t.waiting_title), title);   /* ждёт одна — самая свежая */
     StringCchCopyW(t.waiting_text, ARRAYSIZE(t.waiting_text), text);
-    t.waiting_kind = kind;
     t.waiting = TRUE;
-    t.checked_at = GetTickCount();
+    after_game(show_waiting);                   /* игры нет — покажется сразу */
 }
 
 void tray_set_quiet(BOOL quiet_in_games)
 {
     t.quiet = quiet_in_games;
-    t.checked_at = 0;          /* выключили — отложенная покажется на ближайшем тике */
+    if (!quiet_in_games)
+        show_waiting();                         /* выключили тишину — отложенное показать сейчас */
 }
 
-void tray_tick(void)
-{
-    if (!t.waiting || GetTickCount() - t.checked_at < QUIET_CHECK_MS)
-        return;
-    t.checked_at = GetTickCount();
-    if (t.quiet && fullscreen_app_in_front())
-        return;
-    t.waiting = FALSE;
-    show_now(t.waiting_title, t.waiting_text, t.waiting_kind);
-}
-
-NoteKind tray_last_note(void) { return t.last; }
+const wchar_t *tray_last_shown(void) { return t.last; }

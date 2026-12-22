@@ -23,6 +23,7 @@
 #include "settings.h"
 #include "prefs.h"
 #include "tray.h"
+#include "after_game.h"
 #include "hotkey.h"
 #include "search.h"
 #include "steam.h"
@@ -132,7 +133,7 @@ static void on_corner_timer(void)
     POINT pt;
     MONITORINFO mi = { .cbSize = sizeof mi };
 
-    tray_tick();
+    after_game_tick();
     if (!GetCursorPos(&pt))
         return;
     if (app.visible) {
@@ -179,8 +180,6 @@ static void on_tray(UINT event)
         POINT pt;
         GetCursorPos(&pt);
         menu_tray(pt);
-    } else if (event == NIN_BALLOONUSERCLICK && tray_last_note() == NOTE_UPDATE) {
-        app_update_open_window();
     }
 }
 
@@ -203,18 +202,17 @@ static BOOL on_test_message(UINT msg, WPARAM wp)
     case WM_APP + 9:                      /* пункт меню по номеру */
         menu_command((int)wp);
         return TRUE;
-    case WM_APP + 10: {                   /* будто GitHub ответил «есть 1.3.0» */
+    case WM_APP + 10: {                   /* будто GitHub ответил «есть 9.9.N»: wp = N*2 + (1 — проверял руками) */
         UpdateInfo *info = calloc(1, sizeof *info);
         if (!info)
             return TRUE;
-        StringCchCopyW(info->version, ARRAYSIZE(info->version), L"1.3.0");
+        StringCchPrintfW(info->version, ARRAYSIZE(info->version), L"9.9.%u", (unsigned)(wp >> 1));
         StringCchCopyW(info->notes, ARRAYSIZE(info->notes), L"— Поиск находит файлы в Загрузках и на других дисках\n"
                                                             L"— Обновление в один клик, с проверкой подписи\n— Мелкие исправления");
         StringCchCopyW(info->exe_url, ARRAYSIZE(info->exe_url), L"https://example.invalid/Polka.exe");
         StringCchCopyW(info->sig_url, ARRAYSIZE(info->sig_url), L"https://example.invalid/Polka.exe.sig2");
+        app.update_manual = (wp & 1) != 0;
         app_update_checked(UPDATE_AVAILABLE, (LPARAM)info);
-        if (wp)
-            app_update_open_window();
         return TRUE;
     }
     case WM_APP + 12:                     /* вид по номеру */
@@ -379,18 +377,18 @@ static void startup_notes(BOOL updated)
         StringCchPrintfW(text, ARRAYSIZE(text), L"Открыть: %s или задержи мышь в левом верхнем углу. "
                          L"Настройки — правой кнопкой по этому значку.",
                          app.view.hotkey[0] ? app.view.hotkey : L"значок у часов");
-        tray_note(L"Полка работает", text, NOTE_PLAIN);
+        tray_note(L"Полка работает", text);
         pref_set(PREF_WELCOMED, 1);
     }
     if (app.view.hotkey_busy) {
         StringCchPrintfW(text, ARRAYSIZE(text), L"%s занято другой программой. Выбери другое: правая кнопка по значку → «Настройки…».",
                          app.view.hotkey);
-        tray_note(L"Горячая клавиша занята", text, NOTE_PLAIN);
+        tray_note(L"Горячая клавиша занята", text);
     }
     if (updated) {
         update_cleanup_old();
         StringCchPrintfW(text, ARRAYSIZE(text), L"Теперь у тебя Полка %s.", POLKA_VERSION);
-        tray_note(L"Полка обновилась", text, NOTE_PLAIN);
+        tray_note(L"Полка обновилась", text);
     }
 }
 

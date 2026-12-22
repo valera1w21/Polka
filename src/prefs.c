@@ -29,6 +29,7 @@ static const PrefInfo kPrefs[PREF_COUNT] = {
 static const wchar_t *const kTextPrefs[TEXT_PREF_COUNT] = {
     [TEXT_CLASSIC_ICONS] = L"ClassicIconsFile",
     [TEXT_UPDATE_SKIP]   = L"UpdateSkip",
+    [TEXT_UPDATE_SEEN]   = L"UpdateSeen",
     [TEXT_GLAZOK]        = L"GlazokPath",
 };
 

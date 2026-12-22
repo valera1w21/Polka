@@ -38,6 +38,7 @@ DWORD pref_step(Pref p, int step);   /* следующий (+1) или прош�
 typedef enum {
     TEXT_CLASSIC_ICONS,   /* файл со значками для «Классики» (например, shell32.dll от Windows 98) */
     TEXT_UPDATE_SKIP,     /* версия, которую попросили пропустить */
+    TEXT_UPDATE_SEEN,     /* про какую версию уже сказали (окно показывается один раз) */
     TEXT_GLAZOK,          /* где лежит «Глазок», если выбрали руками */
     TEXT_PREF_COUNT
 } TextPref;

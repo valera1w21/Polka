@@ -1,9 +1,10 @@
 /* Проверка «Не беспокоить»: пока спереди окно на весь экран (игра),
-   подсказки у часов ждут, а когда игру закрыли — показываются. */
+   подсказки у часов ждут, а когда игру закрыли — показываются (after_game.c). */
 #include <windows.h>
 #include <stdio.h>
 #include "../src/tray.h"
 #include "../src/trigger.h"
+#include "../src/after_game.h"
 static int failed;
 #define CHECK(cond, what) do { if (cond) printf("PASS %s\n", what); else { printf("FAIL %s\n", what); failed++; } } while (0)
 
@@ -44,27 +45,30 @@ int main(void)
     tray_add(L"test");
     tray_set_quiet(TRUE);
 
-    tray_note(L"a", L"игры нет", NOTE_PLAIN);
-    CHECK(tray_last_note() == NOTE_PLAIN, "no game: note is shown at once");
+    tray_note(L"a", L"игры нет");
+    CHECK(!lstrcmpW(tray_last_shown(), L"a"), "no game: note is shown at once");
 
     HWND game = start_game();
     CHECK(fullscreen_app_in_front(), "borderless full-screen window counts as a game");
-    tray_note(L"b", L"обновление во время игры", NOTE_UPDATE);
-    CHECK(tray_last_note() == NOTE_PLAIN, "during a game the update note waits");
-    tray_note(L"c", L"простое во время игры", NOTE_PLAIN);
+    tray_note(L"b", L"во время игры");
+    CHECK(!lstrcmpW(tray_last_shown(), L"a"), "during a game the note waits");
+    tray_note(L"c", L"ещё одна во время игры");
     Sleep(2100);
-    tray_tick();
-    CHECK(tray_last_note() == NOTE_PLAIN, "game still running: keeps waiting");
+    after_game_tick();
+    CHECK(!lstrcmpW(tray_last_shown(), L"a"), "game still running: keeps waiting");
 
     end_game(game);
     Sleep(2100);
-    tray_tick();
-    CHECK(tray_last_note() == NOTE_UPDATE, "game closed: the update note is shown (not replaced by a plain one)");
+    after_game_tick();
+    CHECK(!lstrcmpW(tray_last_shown(), L"c"), "game closed: the newest waiting note is shown");
+
+    after_game_tick();
+    CHECK(!lstrcmpW(tray_last_shown(), L"c"), "shown once, not again");
 
     tray_set_quiet(FALSE);
     game = start_game();
-    tray_note(L"d", L"тишина выключена", NOTE_PLAIN);
-    CHECK(tray_last_note() == NOTE_PLAIN, "quiet mode off: shown even during a game");
+    tray_note(L"d", L"тишина выключена");
+    CHECK(!lstrcmpW(tray_last_shown(), L"d"), "quiet mode off: shown even during a game");
     end_game(game);
 
     tray_remove();

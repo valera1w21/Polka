@@ -1,27 +1,79 @@
-# Выпуск новой версии Полки — срабатывает на тег вида v1.3.0 (tools/release.sh).
+# Выпуск новой версии Полки. Запускается двумя способами:
+#   — тегом вида v1.3.3 (с компьютера: bash tools/release.sh patch "Что нового");
+#   — кнопкой (с телефона): Actions → «Выпуск» → Run workflow, выбрать patch,
+#     minor или major и написать, что нового. Номер считается сам
+#     (tools/next_version.sh — тот же расчёт, что и в release.sh).
 #
-# Два отдельных шага на разных машинах:
+# Шаги на разных машинах:
+#   tag   — только для кнопки: ставит тег vX.Y.Z с описанием. Тег, поставленный
+#           отсюда, сам выпуск не запускает (так устроен GitHub), поэтому
+#           сборка и подпись идут дальше в этом же запуске.
 #   build — собирает Polka.exe. Секретного ключа тут нет вообще.
 #   sign  — на чистой машине подписывает готовый exe (только openssl, без
 #           сторонних пакетов) и выкладывает выпуск. Описание = текст тега.
 # Чужие действия закреплены по точному коммиту, пакеты — по хэшу: подменить
-# их тихо не получится.
+# их тихо не получится. Нажать кнопку может только тот, у кого есть право
+# записи в репозиторий (то есть хозяин).
 name: Выпуск
 
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: 'Какой выпуск: patch — мелочи (1.3.2 → 1.3.3), minor — новое (→ 1.4.0), major — большое (→ 2.0.0)'
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      notes:
+        description: 'Что нового (одной строкой; станет названием выпуска)'
+        type: string
+        required: true
 
 permissions: {}
 
 jobs:
-  build:
+  tag:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write   # чтобы отправить тег
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
+          fetch-depth: 0   # все теги — чтобы посчитать следующий номер
+
+      - name: Тег
+        id: tag
+        env:
+          # Ввод с кнопки — только через переменные: подставленный прямо в
+          # команду текст мог бы сам стать командой.
+          KIND: ${{ inputs.kind }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          version="$(bash tools/next_version.sh "$KIND")"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$version" -m "$NOTES"
+          git push origin "v$version"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: tag
+    # Кнопка — после шага tag; тег с компьютера — шаг tag пропущен, идём сразу.
+    if: ${{ !cancelled() && (needs.tag.result == 'success' || needs.tag.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.tag.outputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          ref: ${{ needs.tag.outputs.tag || github.ref }}
           persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
@@ -32,7 +84,7 @@ jobs:
         run: python -m pip install --require-hashes -r tools/requirements-build.txt
 
       - name: Сборка
-        run: PYTHON=python bash tools/build_release.sh "${GITHUB_REF_NAME#v}"
+        run: PYTHON=python bash tools/build_release.sh "${TAG#v}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
@@ -41,13 +93,17 @@ jobs:
           retention-days: 1
 
   sign:
-    needs: build
+    needs: [tag, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write   # чтобы создать выпуск
+    env:
+      TAG: ${{ needs.tag.outputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
+          ref: ${{ needs.tag.outputs.tag || github.ref }}
           persist-credentials: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
@@ -58,7 +114,7 @@ jobs:
       - name: Подпись
         env:
           POLKA_SIGN_KEY: ${{ secrets.POLKA_SIGN_KEY }}
-        run: python3 tools/sign.py build/Polka.exe "${GITHUB_REF_NAME#v}"
+        run: python3 tools/sign.py build/Polka.exe "${TAG#v}"
 
       - name: Выпуск
         env:
@@ -66,10 +122,10 @@ jobs:
         run: |
           # checkout приносит тег без текста — забираем его целиком, чтобы
           # в «Что нового» попал текст тега, а не сообщение коммита
-          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
-          # Название — номер и первая строка описания: «Полка 1.3.2 — Значки»
-          subject="$(git tag --list --format='%(contents:subject)' "$GITHUB_REF_NAME")"
-          title="Полка ${GITHUB_REF_NAME#v}"
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          # Название — номер и первая строка описания: «Полка 1.3.3 — Значки»
+          subject="$(git tag --list --format='%(contents:subject)' "$TAG")"
+          title="Полка ${TAG#v}"
           [ -n "$subject" ] && title="$title — $subject"
-          gh release create "$GITHUB_REF_NAME" build/Polka.exe build/Polka.exe.sig build/Polka.exe.sig2 \
+          gh release create "$TAG" build/Polka.exe build/Polka.exe.sig build/Polka.exe.sig2 \
             --title "$title" --notes-from-tag
