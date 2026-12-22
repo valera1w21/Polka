@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <strsafe.h>
 #include <commctrl.h>
 #include "view.h"
 #include "picture.h"
@@ -18,6 +19,19 @@ COLORREF mix_color(COLORREF a, COLORREF b, int level)
     return RGB((GetRValue(a) * (255 - k) + GetRValue(b) * k) / 255,
                (GetGValue(a) * (255 - k) + GetGValue(b) * k) / 255,
                (GetBValue(a) * (255 - k) + GetBValue(b) * k) / 255);
+}
+
+void stat_text(int percent, wchar_t *out, size_t cap)
+{
+    if (percent < 0)
+        StringCchCopyW(out, cap, L"—");
+    else
+        StringCchPrintfW(out, cap, L"%d%%", percent);
+}
+
+COLORREF load_color(int percent)
+{
+    return percent >= 85 ? RGB(214, 100, 90) : percent >= 60 ? RGB(208, 138, 69) : RGB(70, 170, 150);
 }
 
 int pulse_level(const View *v, HitKind kind, int pane, int pos)

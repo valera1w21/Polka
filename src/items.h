@@ -1,12 +1,13 @@
 /* Значки полки. Откуда они берутся:
      — рабочий стол пользователя и общий рабочий стол (C:\Users\Public\Desktop);
      — свои файлы и папки, добавленные на полку (подраздел реестра Pins);
-     — установленные игры из библиотеки Steam (steam.c).
+     — установленные игры из библиотеки Steam (steam.c);
+     — свежее из Загрузок: что появилось там за последнюю неделю (вкладка «Новое»).
    Полка ничего не переносит и не удаляет — только показывает и запускает. */
 #pragma once
 #include <windows.h>
 
-typedef enum { SRC_DESKTOP, SRC_PIN, SRC_STEAM } ItemSource;
+typedef enum { SRC_DESKTOP, SRC_PIN, SRC_STEAM, SRC_NEW } ItemSource;
 
 /* Что это по сути — нужно виду «Классика», чтобы нарисовать значок в стиле 95. */
 typedef enum { TYPE_PROGRAM, TYPE_DOCUMENT, TYPE_FOLDER, TYPE_LINK, TYPE_GAME } ItemType;
@@ -24,6 +25,7 @@ typedef struct {
     BOOL       own_icon;       /* icon — настоящий значок именно этой вещи (программы, игры),
                                   а не общий; у игры из Steam без картинки — FALSE */
     unsigned   steam_id;       /* номер игры Steam (и у ярлыка .url на игру Steam), иначе 0 */
+    ULONGLONG  time;           /* SRC_NEW: когда появился в Загрузках (FILETIME) — новые первыми */
 } Item;
 
 typedef struct {
@@ -48,3 +50,6 @@ void  items_pin(const wchar_t *path, int group);
 void  items_remove(const Item *item);
 void  items_unhide_all(void);
 int   items_hidden_count(void);              /* сколько значков убрано с полки (Del) */
+
+/* Общий значок по типу файла (как у любого .pdf, .exe…) — сам файл не открывается. */
+int   items_type_icon(const wchar_t *path, DWORD attrs);

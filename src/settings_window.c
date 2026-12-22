@@ -8,7 +8,7 @@
 #include "sysdll.h"
 
 /* Куда попала мышь в строке. */
-enum { P_NONE, P_ROW, P_LEFT, P_RIGHT, P_CLOSE };
+enum { P_NONE, P_ROW, P_LEFT, P_RIGHT, P_CLOSE, P_OK };   /* части строки и окна под мышью */
 
 static struct {
     HWND        hwnd, owner;
@@ -26,19 +26,52 @@ static int px(int v) { return MulDiv(v, s.dpi, 96); }
 /* ================= Размеры по видам ================= */
 
 /* Основной */
-enum { M_W = 540, M_H = 620, M_TOP = 76, M_FOOT = 44, M_HEAD_H = 36, M_ROW_H = 40, M_SIDE = 20 };
+enum { M_W = 560, M_H = 640, M_TOP = 76, M_FOOT = 44, M_HEAD_H = 46, M_ROW_H = 42, M_SIDE = 20 };
 /* Классика */
-enum { C_W = 460, C_H = 520, C_TITLE = 20, C_LIST_TOP = 32, C_FOOT = 40, C_HEAD_H = 22, C_ROW_H = 24 };
+enum { C_W = 470, C_H = 540, C_TITLE = 20, C_LIST_TOP = 32, C_FOOT = 40, C_HEAD_H = 26, C_ROW_H = 24, C_GAP = 8 };
 /* DOS (в клетках) */
 enum { D_COLS = 62, D_ROWS = 26, D_LIST_TOP = 3, D_LIST_BOTTOM = 22 };
 
+/* Разделы: строка-заголовок и строки после него до следующего заголовка. */
+static BOOL is_header(int i) { return s.rows.rows[i].kind == SR_HEADER; }
+static BOOL section_first(int i) { return i == 0 || is_header(i - 1); }
+static BOOL section_last(int i) { return i + 1 >= s.rows.count || is_header(i + 1); }
+
+/* Номер раздела строки (0, 1, 2…) — для цвета значка раздела. */
+static int section_index(int i)
+{
+    int n = -1;
+    for (int j = 0; j <= i && j < s.rows.count; j++)
+        if (is_header(j))
+            n++;
+    return n < 0 ? 0 : n;
+}
+
+static COLORREF section_color(int i)
+{
+    static const COLORREF kColors[] = {
+        RGB(147, 130, 196), RGB(110, 170, 240), RGB(214, 100, 90), RGB(70, 170, 150),
+        RGB(208, 138, 69), RGB(110, 200, 140), RGB(160, 165, 180),
+    };
+    return kColors[section_index(i) % (int)ARRAYSIZE(kColors)];
+}
+
+/* Как обрезать значение: путь — серединой (видно начало и имя файла), текст — с конца. */
+static UINT value_ellipsis(const wchar_t *value)
+{
+    return wcschr(value, L'\\') ? DT_PATH_ELLIPSIS : DT_END_ELLIPSIS;
+}
+
 static int row_height(int i)
 {
-    BOOL head = s.rows.rows[i].kind == SR_HEADER;
+    BOOL head = is_header(i);
     switch (s.style) {
-    case UI_STYLE_CLASSIC: return px(head ? C_HEAD_H : C_ROW_H);
-    case UI_STYLE_DOS:     return VGA_H * s.scale;
-    default:               return px(head ? M_HEAD_H : M_ROW_H);
+    case UI_STYLE_CLASSIC:          /* последняя строка раздела — с запасом под рамку */
+        return px(head ? C_HEAD_H : C_ROW_H + (section_last(i) ? C_GAP : 0));
+    case UI_STYLE_DOS:              /* заголовок — две строки: пустая и сам заголовок */
+        return VGA_H * s.scale * (head ? 2 : 1);
+    default:
+        return px(head ? M_HEAD_H : M_ROW_H);
     }
 }
 
@@ -70,8 +103,10 @@ static BOOL row_rect(int i, RECT *out)
     if (i < s.top)
         return FALSE;
     for (int j = s.top; j < s.rows.count; j++) {
-        int h = row_height(j);
-        if (y + h > area.bottom)
+        int h = row_height(j), need = h;
+        if (is_header(j) && j + 1 < s.rows.count)
+            need += row_height(j + 1);              /* заголовок не остаётся внизу один, без строк */
+        if (y + need > area.bottom)
             return FALSE;
         if (j == i) {
             SetRect(out, area.left, y, area.right, y + h);
@@ -89,6 +124,18 @@ static BOOL overflow(void)
     for (int j = 0; j < s.rows.count; j++)
         y += row_height(j);
     return y > area.bottom;
+}
+
+/* Пройти по видимым строкам: fn(ctx, номер, прямоугольник). Раскладка одна
+   на все три вида и на мышь — row_rect. */
+static void for_visible_rows(void (*fn)(void *ctx, int i, RECT r), void *ctx)
+{
+    for (int i = s.top; i < s.rows.count; i++) {
+        RECT r;
+        if (!row_rect(i, &r))
+            break;
+        fn(ctx, i, r);
+    }
 }
 
 static void ensure_visible(void)
@@ -179,92 +226,160 @@ static void main_choice_parts(HDC dc, RECT r, const SettingRow *row, RECT *left,
     SelectObject(dc, s.font[1]);
     GetTextExtentPoint32W(dc, row->value, lstrlenW(row->value), &ext);
     int aw = px(22);
-    SetRect(right, r.right - px(10) - aw, r.top, r.right - px(10), r.bottom);
+    SetRect(right, r.right - px(12) - aw, r.top, r.right - px(12), r.bottom);
     SetRect(value, right->left - ext.cx - px(6), r.top, right->left - px(6), r.bottom);
     SetRect(left, value->left - aw, r.top, value->left, r.bottom);
 }
 
-static void main_paint(HDC dc)
+/* Карточки разделов: каждая группа строк — на своей плашке со скруглёнными углами.
+   Если раздел уходит за край списка, плашка продолжается за край (её обрежет). */
+static void main_cards(HDC dc)
 {
-    HFONT title = s.font[0], body = s.font[1], small = s.font[2], head = s.font[3];
-    RECT all = { 0, 0, px(M_W), px(M_H) };
-    ui_fill(dc, all, UI_BG);
+    RECT card = { 0 };
+    BOOL open = FALSE;
+    int i;
+    for (i = s.top; i < s.rows.count; i++) {
+        RECT r;
+        if (!row_rect(i, &r))
+            break;
+        if (is_header(i))
+            continue;
+        if (!open) {
+            card = r;
+            if (!section_first(i))
+                card.top -= px(20);
+            open = TRUE;
+        }
+        card.bottom = r.bottom;
+        if (section_last(i)) {
+            smooth_round_rect(dc, &card, UI_PANEL, px(16));
+            open = FALSE;
+        }
+    }
+    if (open) {
+        card.bottom += px(20);
+        smooth_round_rect(dc, &card, UI_PANEL, px(16));
+    }
+}
 
-    RECT t = { px(24), px(18), px(M_W - 60), px(46) };
-    ui_text(dc, title, UI_TEXT, L"Настройки", t, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+static void main_title(HDC dc)
+{
     wchar_t ver[48];
-    StringCchPrintfW(ver, 48, L"Полка %s", POLKA_VERSION);
+    RECT t = { px(24), px(18), px(M_W - 60), px(46) };
+    ui_text(dc, s.font[0], UI_TEXT, L"Настройки", t, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    StringCchPrintfW(ver, ARRAYSIZE(ver), L"Полка %s", POLKA_VERSION);
     RECT v = { px(24), px(46), px(M_W - 60), px(64) };
-    ui_text(dc, small, UI_MUTED, ver, v, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    ui_text(dc, s.font[2], UI_MUTED, ver, v, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     RECT x = main_close();
     if (s.hover_part == P_CLOSE)
         smooth_ellipse(dc, &x, UI_BUTTON2);
     smooth_cross(dc, &x, s.hover_part == P_CLOSE ? UI_TEXT : UI_MUTED, (float)px(2));
+}
+
+/* Заголовок раздела: цветной квадратик и название — у каждого раздела свой цвет. */
+static void main_section_title(HDC dc, int i, RECT r)
+{
+    int cy = r.bottom - px(14);
+    RECT icon = { r.left + px(4), cy - px(8), r.left + px(4) + px(16), cy + px(8) };
+    smooth_round_rect(dc, &icon, section_color(i), px(6));
+    RECT h = { icon.right + px(10), cy - px(12), r.right, cy + px(12) };
+    ui_text(dc, s.font[3], UI_TEXT, s.rows.rows[i].label, h, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+}
+
+/* Переключатель-«таблетка»: синий — включено, серый — выключено. Вернёт левый край. */
+static int main_toggle(HDC dc, RECT r, BOOL on)
+{
+    int cy = (r.top + r.bottom) / 2;
+    RECT pill = { r.right - px(16) - px(40), cy - px(11), r.right - px(16), cy + px(11) };
+    smooth_round_rect(dc, &pill, on ? UI_ACCENT : UI_BUTTON2, px(22));
+    int k = px(18), kx = on ? pill.right - px(2) - k : pill.left + px(2);
+    RECT knob = { kx, cy - k / 2, kx + k, cy - k / 2 + k };
+    smooth_ellipse(dc, &knob, RGB(255, 255, 255));
+    return pill.left;
+}
+
+/* «‹ значение ›»; стрелка под мышью — ярче. Вернёт левый край. */
+static int main_choice(HDC dc, int i, RECT r)
+{
+    RECT left, value, right;
+    const SettingRow *row = &s.rows.rows[i];
+    main_choice_parts(dc, r, row, &left, &value, &right);
+    BOOL hl = i == s.hover && s.hover_part == P_LEFT, hr = i == s.hover && s.hover_part == P_RIGHT;
+    ui_text(dc, s.font[1], hl ? UI_TEXT : UI_MUTED, L"‹", left, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    ui_text(dc, s.font[1], UI_ACCENT2, row->value, value, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+    ui_text(dc, s.font[1], hr ? UI_TEXT : UI_MUTED, L"›", right, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    return left.left;
+}
+
+/* Кнопка: «›» справа и пояснение серым. Вернёт левый край. */
+static int main_button(HDC dc, RECT r, const SettingRow *row)
+{
+    RECT chevron = { r.right - px(16) - px(14), r.top, r.right - px(16), r.bottom };
+    ui_text(dc, s.font[1], UI_MUTED, L"›", chevron, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    if (!row->value[0])
+        return chevron.left;
+    RECT val = { (r.left + r.right) / 2, r.top, chevron.left - px(8), r.bottom };
+    ui_text(dc, s.font[2], UI_MUTED, row->value, val, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | value_ellipsis(row->value));
+    return val.left;
+}
+
+static void main_row(void *ctx, int i, RECT r)
+{
+    HDC dc = ctx;
+    const SettingRow *row = &s.rows.rows[i];
+    if (row->kind == SR_HEADER) {
+        main_section_title(dc, i, r);
+        return;
+    }
+    if (!section_first(i)) {                         /* тонкая черта между строками в карточке */
+        RECT line = { r.left + px(14), r.top, r.right - px(14), r.top + px(1) };
+        ui_fill(dc, line, UI_BUTTON);
+    }
+    RECT bg = r;
+    InflateRect(&bg, -px(4), -px(3));
+    if (i == s.sel) {
+        smooth_round_rect(dc, &bg, UI_BUTTON2, px(10));
+        RECT mark = { bg.left, bg.top + px(8), bg.left + px(3), bg.bottom - px(8) };
+        smooth_round_rect(dc, &mark, section_color(i), px(3));   /* полоска цвета раздела у выбранной */
+    } else if (i == s.hover) {
+        smooth_round_rect(dc, &bg, UI_BUTTON, px(10));
+    }
+    int control = row->kind == SR_TOGGLE ? main_toggle(dc, r, row->on)
+                : row->kind == SR_CHOICE ? main_choice(dc, i, r)
+                : main_button(dc, r, row);
+    RECT label = { r.left + px(16), r.top, control - px(8), r.bottom };
+    ui_text(dc, s.font[1], row->danger ? UI_BAD : UI_TEXT, row->label, label,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+}
+
+static void main_scrollbar(HDC dc, RECT area)
+{
+    int h = area.bottom - area.top;
+    RECT bar = { area.right + px(6), area.top + h * s.top / s.rows.count, area.right + px(9), 0 };
+    bar.bottom = bar.top + h * 2 / 5;
+    if (bar.bottom > area.bottom) bar.bottom = area.bottom;
+    smooth_round_rect(dc, &bar, UI_BUTTON2, px(3));
+}
+
+static void main_paint(HDC dc)
+{
+    RECT all = { 0, 0, px(M_W), px(M_H) };
+    ui_fill(dc, all, UI_BG);
+    main_title(dc);
 
     RECT area = list_area();
     HRGN clip = CreateRectRgn(area.left, area.top, area.right, area.bottom);
     SelectClipRgn(dc, clip);
-    for (int i = s.top; i < s.rows.count; i++) {
-        RECT r;
-        if (!row_rect(i, &r))
-            break;
-        const SettingRow *row = &s.rows.rows[i];
-        if (row->kind == SR_HEADER) {
-            RECT h = { r.left + px(12), r.top + px(12), r.right, r.bottom };
-            ui_text(dc, head, UI_MUTED, row->label, h, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-            continue;
-        }
-        RECT bg = r;
-        InflateRect(&bg, 0, -px(2));
-        if (i == s.sel)
-            smooth_round_rect(dc, &bg, UI_BUTTON, px(10));
-        else if (i == s.hover)
-            smooth_round_rect(dc, &bg, UI_HOVER, px(10));
-
-        RECT label = { r.left + px(12), r.top, r.right - px(12), r.bottom };
-        COLORREF color = row->danger ? UI_BAD : UI_TEXT;
-        int cy = (r.top + r.bottom) / 2;
-        if (row->kind == SR_TOGGLE) {
-            /* Переключатель-«таблетка»: синий — включено, серый — выключено. */
-            RECT pill = { r.right - px(12) - px(40), cy - px(11), r.right - px(12), cy + px(11) };
-            smooth_round_rect(dc, &pill, row->on ? UI_ACCENT : UI_BUTTON2, px(22));
-            int k = px(18), kx = row->on ? pill.right - px(2) - k : pill.left + px(2);
-            RECT knob = { kx, cy - k / 2, kx + k, cy - k / 2 + k };
-            smooth_ellipse(dc, &knob, RGB(255, 255, 255));
-            label.right = pill.left - px(10);
-        } else if (row->kind == SR_CHOICE) {
-            RECT left, value, right;
-            main_choice_parts(dc, r, row, &left, &value, &right);
-            BOOL hl = i == s.hover && s.hover_part == P_LEFT, hr = i == s.hover && s.hover_part == P_RIGHT;
-            ui_text(dc, body, hl ? UI_TEXT : UI_MUTED, L"‹", left, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            ui_text(dc, body, UI_ACCENT2, row->value, value, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-            ui_text(dc, body, hr ? UI_TEXT : UI_MUTED, L"›", right, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            label.right = left.left - px(6);
-        } else {
-            RECT chevron = { r.right - px(12) - px(14), r.top, r.right - px(12), r.bottom };
-            ui_text(dc, body, UI_MUTED, L"›", chevron, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            if (row->value[0]) {
-                RECT val = { (r.left + r.right) / 2, r.top, chevron.left - px(8), r.bottom };
-                ui_text(dc, small, UI_MUTED, row->value, val, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_PATH_ELLIPSIS);
-                label.right = val.left - px(6);
-            }
-        }
-        ui_text(dc, body, color, row->label, label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    }
+    main_cards(dc);
+    for_visible_rows(main_row, dc);
     SelectClipRgn(dc, NULL);
     DeleteObject(clip);
-
-    if (overflow()) {                                 /* тонкая полоска прокрутки */
-        int total = s.rows.count, h = area.bottom - area.top;
-        RECT bar = { area.right + px(6), area.top + h * s.top / total, area.right + px(9), 0 };
-        bar.bottom = bar.top + h * 2 / 5;
-        if (bar.bottom > area.bottom) bar.bottom = area.bottom;
-        smooth_round_rect(dc, &bar, UI_BUTTON2, px(3));
-    }
+    if (overflow())
+        main_scrollbar(dc, area);
 
     RECT foot = { px(24), px(M_H - M_FOOT), px(M_W - 24), px(M_H - 12) };
-    ui_text(dc, small, UI_MUTED, L"↑↓ выбор  ·  ←→ изменить  ·  Enter — нажать  ·  Esc — закрыть", foot,
+    ui_text(dc, s.font[2], UI_MUTED, L"↑↓ выбор  ·  ←→ изменить  ·  Enter — нажать  ·  Esc — закрыть", foot,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 }
 
@@ -299,8 +414,8 @@ static RECT classic_ok(void)
 /* Части строки выбора: [◄][  значение  ][►] справа. */
 static void classic_choice_parts(RECT r, RECT *left, RECT *field, RECT *right)
 {
-    int h = r.bottom - r.top - px(4), bw = px(16), fw = px(150);
-    SetRect(right, r.right - px(6) - bw, r.top + px(2), r.right - px(6), r.top + px(2) + h);
+    int h = px(C_ROW_H) - px(4), bw = px(16), fw = px(150);
+    SetRect(right, r.right - px(14) - bw, r.top + px(2), r.right - px(14), r.top + px(2) + h);
     SetRect(field, right->left - fw, right->top, right->left, right->bottom);
     SetRect(left, field->left - bw, right->top, field->left, right->bottom);
 }
@@ -344,108 +459,172 @@ static void classic_checkbox(HDC dc, RECT box, BOOL on)
     DeleteObject(pen);
 }
 
-static void classic_paint(HDC dc)
+/* Конец раздела, начатого строкой first: последняя видимая строка раздела и
+   признак «раздел продолжается ниже края списка». */
+static int section_end(int first, RECT *last, BOOL *cut)
 {
-    HFONT bold = s.font[0], body = s.font[1];
-    int t = px(1);
-    RECT all = { 0, 0, px(C_W), px(C_H) };
-    ui_fill(dc, all, UI95_FACE);
-    ui_bevel(dc, all, TRUE, t);
+    int i = first;
+    *cut = FALSE;
+    row_rect(first, last);
+    while (i + 1 < s.rows.count && !is_header(i + 1)) {
+        RECT r;
+        if (!row_rect(i + 1, &r)) {
+            *cut = TRUE;
+            break;
+        }
+        *last = r;
+        i++;
+    }
+    return i;
+}
 
+/* Рамки с подписью вокруг разделов. Раздел, начатый выше края списка, рисуется
+   без верхней кромки, а уходящий вниз — без нижней (их срежет клип). */
+static void classic_group_boxes(HDC dc, HFONT caption)
+{
+    RECT area = list_area();
+    int t = px(1);
+    for (int i = s.top; i < s.rows.count; i++) {
+        RECT first;
+        if (!row_rect(i, &first))
+            break;
+        RECT last;
+        BOOL cut;
+        int end = section_end(i, &last, &cut);
+        RECT box = { first.left + px(4), first.top - px(8), first.right - px(4),
+                     cut ? area.bottom + px(8) : last.top + px(C_ROW_H) + px(3) };
+        if (is_header(i))
+            box.top = (first.top + first.bottom) / 2;
+        ui_etched(dc, box, t);
+        if (is_header(i)) {
+            SIZE ext;
+            SelectObject(dc, caption);
+            GetTextExtentPoint32W(dc, s.rows.rows[i].label, lstrlenW(s.rows.rows[i].label), &ext);
+            RECT cap = { box.left + px(8), first.top, box.left + px(8) + ext.cx + px(8), first.bottom };
+            ui_fill(dc, cap, UI95_FACE);                     /* подпись «разрывает» верхнюю кромку */
+            ui_text(dc, caption, UI95_DARK, s.rows.rows[i].label, cap, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+        i = end;
+    }
+}
+
+static void classic_title(HDC dc)
+{
     RECT title = { px(3), px(3), px(C_W - 3), px(3 + C_TITLE) };
     ui_fill(dc, title, UI95_NAVY);
     RECT tt = { title.left + px(6), title.top, title.right, title.bottom };
-    ui_text(dc, bold, UI95_LIGHT, L"Настройки Полки", tt, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-    ui_button95(dc, bold, classic_close(), L"×", s.hover_part == P_CLOSE, FALSE, t);
+    ui_text(dc, s.font[0], UI95_LIGHT, L"Настройки Полки", tt, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    ui_button95(dc, s.font[0], classic_close(), L"×", s.hover_part == P_CLOSE, FALSE, px(1));
+}
 
-    /* Список — белое вдавленное поле, как в свойствах Windows 95. */
-    RECT list = { px(10), px(C_LIST_TOP), px(C_W - 10), px(C_H - C_FOOT) };
-    ui_fill(dc, list, UI95_LIGHT);
-    ui_bevel(dc, list, FALSE, t);
-    RECT inner = list;
-    InflateRect(&inner, -t, -t);
-    ui_bevel(dc, inner, FALSE, t);
+static int text_width(HDC dc, HFONT font, const wchar_t *text)
+{
+    SIZE ext;
+    SelectObject(dc, font);
+    GetTextExtentPoint32W(dc, text, lstrlenW(text), &ext);
+    return ext.cx;
+}
 
+/* «◄ [значение] ►» справа. Вернёт левый край. */
+static int classic_choice(HDC dc, int i, RECT r)
+{
+    RECT left, field, right;
+    int t = px(1);
+    classic_choice_parts(r, &left, &field, &right);
+    ui_button95(dc, s.font[1], left, L"", i == s.hover && s.hover_part == P_LEFT, FALSE, t);
+    triangle(dc, left, TRUE);
+    ui_fill(dc, field, UI95_LIGHT);
+    ui_bevel(dc, field, FALSE, t);
+    RECT fv = field;
+    InflateRect(&fv, -px(4), 0);
+    ui_text(dc, s.font[1], UI95_DARK, s.rows.rows[i].value, fv, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    ui_button95(dc, s.font[1], right, L"", i == s.hover && s.hover_part == P_RIGHT, FALSE, t);
+    triangle(dc, right, FALSE);
+    return left.left;
+}
+
+/* Кнопка 95-го по ширине надписи; пояснение — серым правее. */
+static void classic_button(HDC dc, int i, RECT r)
+{
+    const SettingRow *row = &s.rows.rows[i];
+    RECT b = { r.left + px(34), r.top + px(2), r.left + px(34) + text_width(dc, s.font[1], row->label) + px(20), r.bottom - px(2) };
+    if (b.right > r.right - px(14)) b.right = r.right - px(14);
+    ui_button95(dc, s.font[1], b, row->label, i == s.hover, FALSE, px(1));
+    if (i == s.sel) {
+        RECT focus = b;
+        InflateRect(&focus, -px(3), -px(3));
+        DrawFocusRect(dc, &focus);
+    }
+    if (row->value[0]) {
+        RECT val = { b.right + px(8), r.top, r.right - px(14), r.bottom };
+        ui_text(dc, s.font[1], UI95_SHADOW, row->value, val, DT_LEFT | DT_VCENTER | DT_SINGLELINE | value_ellipsis(row->value));
+    }
+}
+
+static void classic_row(void *ctx, int i, RECT r)
+{
+    HDC dc = ctx;
+    const SettingRow *row = &s.rows.rows[i];
+    if (row->kind == SR_HEADER)
+        return;                                      /* подпись рамки нарисована вместе с рамкой */
+    r.bottom = r.top + px(C_ROW_H);                 /* у последней строки раздела ниже — запас под рамку */
+    if (row->kind == SR_BUTTON) {
+        classic_button(dc, i, r);
+        return;
+    }
+    RECT label = { r.left + px(34), r.top, r.right - px(14), r.bottom };
+    if (row->kind == SR_TOGGLE) {
+        int cy = (r.top + r.bottom) / 2;
+        RECT box = { r.left + px(14), cy - px(7), r.left + px(14) + px(13), cy - px(7) + px(13) };
+        classic_checkbox(dc, box, row->on);
+    } else {
+        label.right = classic_choice(dc, i, r) - px(6);
+    }
+    BOOL sel = i == s.sel;
+    if (sel) {                                       /* выбранная строка — синяя полоса, как в списках 95-го */
+        RECT hl = { label.left - px(2), r.top + px(3), label.left + text_width(dc, s.font[1], row->label) + px(2), r.bottom - px(3) };
+        if (hl.right > label.right) hl.right = label.right;
+        ui_fill(dc, hl, UI95_NAVY);
+        DrawFocusRect(dc, &hl);
+    }
+    ui_text(dc, s.font[1], sel ? UI95_LIGHT : (row->danger ? RGB(128, 0, 0) : UI95_DARK), row->label, label,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+}
+
+static void classic_scrollbar(HDC dc, RECT area)
+{
+    RECT track = { area.right, area.top, area.right + px(14), area.bottom };
+    ui_fill(dc, track, RGB(224, 224, 224));
+    int h = track.bottom - track.top;
+    RECT thumb = { track.left, track.top + h * s.top / s.rows.count, track.right, 0 };
+    thumb.bottom = thumb.top + h * 2 / 5;
+    if (thumb.bottom > track.bottom) thumb.bottom = track.bottom;
+    ui_fill(dc, thumb, UI95_FACE);
+    ui_bevel(dc, thumb, TRUE, px(1));
+}
+
+static void classic_paint(HDC dc)
+{
+    RECT all = { 0, 0, px(C_W), px(C_H) };
+    ui_fill(dc, all, UI95_FACE);
+    ui_bevel(dc, all, TRUE, px(1));
+    classic_title(dc);
+
+    /* Разделы — «рамки с подписью» (group box), как в свойствах Windows 95. */
     RECT area = list_area();
-    for (int i = s.top; i < s.rows.count; i++) {
-        RECT r;
-        if (!row_rect(i, &r))
-            break;
-        const SettingRow *row = &s.rows.rows[i];
-        if (row->kind == SR_HEADER) {
-            RECT band = r;
-            InflateRect(&band, 0, -px(1));
-            ui_fill(dc, band, UI95_FACE);
-            RECT h = { band.left + px(6), band.top, band.right, band.bottom };
-            ui_text(dc, bold, UI95_DARK, row->label, h, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-            continue;
-        }
-        BOOL sel = i == s.sel;
-        RECT label = { r.left + px(26), r.top, r.right - px(8), r.bottom };
-        if (row->kind == SR_TOGGLE) {
-            int cy = (r.top + r.bottom) / 2;
-            RECT box = { r.left + px(6), cy - px(7), r.left + px(6) + px(13), cy - px(7) + px(13) };
-            classic_checkbox(dc, box, row->on);
-        } else if (row->kind == SR_CHOICE) {
-            RECT left, field, right;
-            classic_choice_parts(r, &left, &field, &right);
-            ui_button95(dc, body, left, L"", i == s.hover && s.hover_part == P_LEFT, FALSE, t);
-            triangle(dc, left, TRUE);
-            ui_fill(dc, field, UI95_LIGHT);
-            ui_bevel(dc, field, FALSE, t);
-            RECT fv = field;
-            InflateRect(&fv, -px(4), 0);
-            ui_text(dc, body, UI95_DARK, row->value, fv, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-            ui_button95(dc, body, right, L"", i == s.hover && s.hover_part == P_RIGHT, FALSE, t);
-            triangle(dc, right, FALSE);
-            label.right = left.left - px(6);
-        } else {
-            /* Кнопка 95-го по ширине надписи; пояснение — серым правее. */
-            SIZE ext;
-            SelectObject(dc, body);
-            GetTextExtentPoint32W(dc, row->label, lstrlenW(row->label), &ext);
-            RECT b = { r.left + px(26), r.top + px(2), r.left + px(26) + ext.cx + px(20), r.bottom - px(2) };
-            if (b.right > r.right - px(8)) b.right = r.right - px(8);
-            ui_button95(dc, body, b, row->label, i == s.hover, FALSE, t);
-            if (sel) {
-                RECT focus = b;
-                InflateRect(&focus, -px(3), -px(3));
-                DrawFocusRect(dc, &focus);
-            }
-            if (row->value[0]) {
-                RECT val = { b.right + px(8), r.top, r.right - px(8), r.bottom };
-                ui_text(dc, body, UI95_SHADOW, row->value, val, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_PATH_ELLIPSIS);
-            }
-            continue;
-        }
-        if (sel) {                                     /* выбранная строка — синяя полоса, как в списках 95-го */
-            SIZE ext;
-            SelectObject(dc, body);
-            GetTextExtentPoint32W(dc, row->label, lstrlenW(row->label), &ext);
-            RECT hl = { label.left - px(2), r.top + px(3), label.left + ext.cx + px(2), r.bottom - px(3) };
-            if (hl.right > label.right) hl.right = label.right;
-            ui_fill(dc, hl, UI95_NAVY);
-            DrawFocusRect(dc, &hl);
-        }
-        ui_text(dc, body, sel ? UI95_LIGHT : (row->danger ? RGB(128, 0, 0) : UI95_DARK), row->label, label,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    }
-
-    if (overflow()) {                                  /* полоса прокрутки 95-го */
-        RECT track = { area.right, area.top, area.right + px(14), area.bottom };
-        ui_fill(dc, track, RGB(224, 224, 224));
-        int h = track.bottom - track.top;
-        RECT thumb = { track.left, track.top + h * s.top / s.rows.count, track.right, 0 };
-        thumb.bottom = thumb.top + h * 2 / 5;
-        if (thumb.bottom > track.bottom) thumb.bottom = track.bottom;
-        ui_fill(dc, thumb, UI95_FACE);
-        ui_bevel(dc, thumb, TRUE, t);
-    }
+    HRGN clip = CreateRectRgn(area.left, area.top, area.right, area.bottom);
+    SelectClipRgn(dc, clip);
+    classic_group_boxes(dc, s.font[0]);
+    for_visible_rows(classic_row, dc);
+    SelectClipRgn(dc, NULL);
+    DeleteObject(clip);
+    if (overflow())
+        classic_scrollbar(dc, area);
 
     RECT hint = { px(12), px(C_H - 32), px(C_W - 110), px(C_H - 9) };
-    ui_text(dc, body, UI95_DARK, L"Стрелки — выбор и смена, Enter — нажать", hint,
+    ui_text(dc, s.font[1], UI95_DARK, L"Стрелки — выбор и смена, Enter — нажать", hint,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    ui_button95(dc, body, classic_ok(), L"Закрыть", s.hover_part == P_CLOSE + 1, TRUE, t);
+    ui_button95(dc, s.font[1], classic_ok(), L"Закрыть", s.hover_part == P_OK, TRUE, px(1));
 }
 
 static int classic_hit_part(POINT pt, int i, RECT r)
@@ -461,70 +640,85 @@ static int classic_hit_part(POINT pt, int i, RECT r)
 
 /* ================= DOS ================= */
 
+enum { V_BLACK = UI_VGA_BLACK, V_BLUE = UI_VGA_BLUE, V_CYAN = UI_VGA_CYAN, V_BCYAN = UI_VGA_BCYAN,
+       V_YELLOW = UI_VGA_YELLOW, V_WHITE = UI_VGA_WHITE, V_GREY = UI_VGA_GREY, V_LGREEN = UI_VGA_LGREEN,
+       V_BRED = UI_VGA_RED + 8 };
+
+/* Пояснение кнопки — по правому краю; длинный путь — его конец, с «…» впереди. */
+static void dos_note(UiCells *c, int line, int from, const wchar_t *note, int fg, int bg)
+{
+    int room = D_COLS - 2 - from, len = lstrlenW(note);
+    if (room <= 4)
+        return;
+    wchar_t cut[UI_CELLS_MAX_COLS + 1];
+    if (len > room) {
+        StringCchPrintfW(cut, ARRAYSIZE(cut), L"…%s", note + len - (room - 1));
+        note = cut;
+    }
+    ui_cells_put(c, line, D_COLS - 2 - lstrlenW(note), note, -1, fg, bg);
+}
+
+static void dos_row(void *ctx, int i, RECT r)
+{
+    UiCells *c = ctx;
+    const SettingRow *row = &s.rows.rows[i];
+    int line = r.top / (VGA_H * s.scale), inner = D_COLS - 2;
+    wchar_t text[UI_CELLS_MAX_COLS + 1];
+    if (row->kind == SR_HEADER) {
+        /* Заголовок раздела — серая полоса во всю ширину (выбранная строка — бирюзовая,
+           не спутать), над ней пустая строка. */
+        StringCchPrintfW(text, ARRAYSIZE(text), L" ■ %s", row->label);
+        CharUpperW(text);
+        ui_cells_put(c, line + 1, 1, text, inner, V_BLACK, V_GREY);
+        return;
+    }
+    BOOL sel = i == s.sel;
+    int fg = sel ? V_BLACK : (row->danger ? V_BRED : V_WHITE), bg = sel ? V_CYAN : V_BLUE;
+    ui_cells_put(c, line, 1, L"", inner, fg, bg);
+    switch (row->kind) {
+    case SR_TOGGLE:
+        StringCchPrintfW(text, ARRAYSIZE(text), L" [%s] %s", row->on ? L"√" : L" ", row->label);
+        ui_cells_put(c, line, 1, text, -1, fg, bg);
+        break;
+    case SR_CHOICE: {
+        wchar_t value[64];
+        StringCchPrintfW(text, ARRAYSIZE(text), L"     %s", row->label);
+        ui_cells_put(c, line, 1, text, -1, fg, bg);
+        StringCchPrintfW(value, ARRAYSIZE(value), L"< %s >", row->value);
+        ui_cells_put(c, line, D_COLS - 2 - lstrlenW(value), value, -1, sel ? V_BLACK : V_LGREEN, bg);
+        break;
+    }
+    default:
+        StringCchPrintfW(text, ARRAYSIZE(text), L"  » %s", row->label);
+        ui_cells_put(c, line, 1, text, -1, fg, bg);
+        if (row->value[0])
+            dos_note(c, line, 1 + lstrlenW(text) + 2, row->value, sel ? V_BLACK : V_GREY, bg);
+        break;
+    }
+}
+
 static void dos_build(UiCells *c)
 {
-    enum { BLUE = UI_VGA_BLUE, CYAN = UI_VGA_CYAN, BCYAN = UI_VGA_BCYAN, YELLOW = UI_VGA_YELLOW,
-           WHITE = UI_VGA_WHITE, BLACK = UI_VGA_BLACK, GREY = UI_VGA_GREY, LGREEN = UI_VGA_LGREEN, RED = UI_VGA_RED };
-    int inner = D_COLS - 2;
-    ui_cells_clear(c, D_COLS, D_ROWS, BCYAN, BLUE);
-    ui_cells_frame(c, 0, 0, D_ROWS - 1, D_COLS - 1, BCYAN, BLUE);
+    ui_cells_clear(c, D_COLS, D_ROWS, V_BCYAN, V_BLUE);
+    ui_cells_frame(c, 0, 0, D_ROWS - 1, D_COLS - 1, V_BCYAN, V_BLUE);
     const wchar_t *title = L" Настройки Полки ";
-    ui_cells_put(c, 0, (D_COLS - lstrlenW(title)) / 2, title, -1, BLACK, CYAN);
+    ui_cells_put(c, 0, (D_COLS - lstrlenW(title)) / 2, title, -1, V_BLACK, V_CYAN);
     wchar_t ver[48];
-    StringCchPrintfW(ver, 48, L"Версия %s", POLKA_VERSION);
-    ui_cells_put(c, 1, 2, ver, -1, YELLOW, BLUE);
-    ui_cells_put(c, 1, D_COLS - 6, L"[■]", -1, s.hover_part == P_CLOSE ? BLACK : WHITE, s.hover_part == P_CLOSE ? CYAN : BLUE);
-    ui_cells_hline(c, 2, 0, D_COLS - 1, BCYAN, BLUE);
+    StringCchPrintfW(ver, ARRAYSIZE(ver), L"Версия %s", POLKA_VERSION);
+    ui_cells_put(c, 1, 2, ver, -1, V_YELLOW, V_BLUE);
+    BOOL x_hot = s.hover_part == P_CLOSE;
+    ui_cells_put(c, 1, D_COLS - 6, L"[■]", -1, x_hot ? V_BLACK : V_WHITE, x_hot ? V_CYAN : V_BLUE);
+    ui_cells_hline(c, 2, 0, D_COLS - 1, V_BCYAN, V_BLUE);
 
-    for (int i = s.top, line = D_LIST_TOP; i < s.rows.count && line <= D_LIST_BOTTOM; i++, line++) {
-        const SettingRow *row = &s.rows.rows[i];
-        if (row->kind == SR_HEADER) {
-            wchar_t head[UI_CELLS_MAX_COLS + 1];
-            StringCchPrintfW(head, ARRAYSIZE(head), L" %s ", row->label);
-            for (int col = 2; col < D_COLS - 2; col++)
-                ui_cells_put(c, line, col, L"─", 1, BCYAN, BLUE);
-            ui_cells_put(c, line, (D_COLS - lstrlenW(head)) / 2, head, -1, YELLOW, BLUE);
-            continue;
-        }
-        BOOL sel = i == s.sel;
-        int fg = sel ? BLACK : (row->danger ? RED + 8 : WHITE), bg = sel ? CYAN : BLUE;
-        ui_cells_put(c, line, 1, L"", inner, fg, bg);
-        wchar_t text[UI_CELLS_MAX_COLS + 1];
-        if (row->kind == SR_TOGGLE) {
-            StringCchPrintfW(text, ARRAYSIZE(text), L" [%s] %s", row->on ? L"√" : L" ", row->label);
-            ui_cells_put(c, line, 1, text, -1, fg, bg);
-        } else if (row->kind == SR_CHOICE) {
-            StringCchPrintfW(text, ARRAYSIZE(text), L"     %s", row->label);
-            ui_cells_put(c, line, 1, text, -1, fg, bg);
-            wchar_t value[64];
-            StringCchPrintfW(value, 64, L"< %s >", row->value);
-            int len = lstrlenW(value);
-            ui_cells_put(c, line, D_COLS - 2 - len, value, -1, sel ? BLACK : LGREEN, bg);
-        } else {
-            StringCchPrintfW(text, ARRAYSIZE(text), L"  » %s", row->label);
-            ui_cells_put(c, line, 1, text, -1, fg, bg);
-            if (row->value[0]) {
-                int start = 1 + lstrlenW(text) + 2, room = D_COLS - 2 - start;
-                if (room > 4) {
-                    const wchar_t *v = row->value;
-                    int vl = lstrlenW(v);
-                    wchar_t cut[UI_CELLS_MAX_COLS + 1];
-                    if (vl > room) {                   /* длинный путь — показываем конец */
-                        StringCchPrintfW(cut, ARRAYSIZE(cut), L"…%s", v + vl - (room - 1));
-                        v = cut;
-                    }
-                    ui_cells_put(c, line, D_COLS - 2 - lstrlenW(v), v, -1, sel ? BLACK : GREY, bg);
-                }
-            }
-        }
-    }
+    for_visible_rows(dos_row, c);
+
     if (overflow()) {                                  /* полоса прокрутки справа: ░ и █ */
         int h = D_LIST_BOTTOM - D_LIST_TOP + 1, pos = D_LIST_TOP + (h - 1) * s.top / (s.rows.count - 1);
         for (int line = D_LIST_TOP; line <= D_LIST_BOTTOM; line++)
-            ui_cells_put(c, line, D_COLS - 1, line == pos ? L"█" : L"░", 1, BCYAN, BLUE);
+            ui_cells_put(c, line, D_COLS - 1, line == pos ? L"█" : L"░", 1, V_BCYAN, V_BLUE);
     }
-    ui_cells_hline(c, D_ROWS - 3, 0, D_COLS - 1, BCYAN, BLUE);
-    ui_cells_put(c, D_ROWS - 2, 2, L"↑↓ выбор   ←→ менять   Enter нажать   Esc выход", -1, BCYAN, BLUE);
+    ui_cells_hline(c, D_ROWS - 3, 0, D_COLS - 1, V_BCYAN, V_BLUE);
+    ui_cells_put(c, D_ROWS - 2, 2, L"↑↓ выбор   ←→ менять   Enter нажать   Esc выход", -1, V_BCYAN, V_BLUE);
 }
 
 static void dos_paint(HDC dc)
@@ -569,7 +763,7 @@ static void apply_style(int style)
         s.font[0] = ui_font(px(20), FW_SEMIBOLD, L"Segoe UI", CLEARTYPE_QUALITY);
         s.font[1] = ui_font(px(14), FW_NORMAL, L"Segoe UI", CLEARTYPE_QUALITY);
         s.font[2] = ui_font(px(12), FW_NORMAL, L"Segoe UI", CLEARTYPE_QUALITY);
-        s.font[3] = ui_font(px(12), FW_SEMIBOLD, L"Segoe UI", CLEARTYPE_QUALITY);
+        s.font[3] = ui_font(px(15), FW_SEMIBOLD, L"Segoe UI", CLEARTYPE_QUALITY);
     }
     if (!s.hwnd)
         return;
@@ -585,40 +779,56 @@ static void apply_style(int style)
 }
 
 /* Что под мышью: номер строки (или -1) и часть строки. */
+static int dos_hit_part(POINT pt, int i)
+{
+    if (s.rows.rows[i].kind != SR_CHOICE)
+        return P_ROW;
+    int col = pt.x / (VGA_W * s.scale);
+    int len = lstrlenW(s.rows.rows[i].value) + 4, start = D_COLS - 2 - len;   /* «< значение >» */
+    if (col == start) return P_LEFT;
+    if (col == start + len - 1) return P_RIGHT;
+    return P_ROW;
+}
+
+/* Крестик (и «Закрыть» в Классике) текущего вида; P_NONE — мимо. */
+static int close_part(POINT pt)
+{
+    switch (s.style) {
+    case UI_STYLE_CLASSIC: {
+        RECT x = classic_close(), ok = classic_ok();
+        if (PtInRect(&x, pt)) return P_CLOSE;
+        if (PtInRect(&ok, pt)) return P_OK;
+        return P_NONE;
+    }
+    case UI_STYLE_DOS: {
+        int col = pt.x / (VGA_W * s.scale), line = pt.y / (VGA_H * s.scale);
+        return line == 1 && col >= D_COLS - 6 && col < D_COLS - 3 ? P_CLOSE : P_NONE;
+    }
+    default: {
+        RECT x = main_close();
+        return PtInRect(&x, pt) ? P_CLOSE : P_NONE;
+    }
+    }
+}
+
+/* Что под мышью: номер строки (или -1) и её часть (P_*). Раскладка строк одна на все виды — row_rect. */
 static int hit(POINT pt, int *part)
 {
-    *part = P_NONE;
-    if (s.style == UI_STYLE_MAIN) {
-        RECT x = main_close();
-        if (PtInRect(&x, pt)) { *part = P_CLOSE; return -1; }
-    } else if (s.style == UI_STYLE_CLASSIC) {
-        RECT x = classic_close(), ok = classic_ok();
-        if (PtInRect(&x, pt)) { *part = P_CLOSE; return -1; }
-        if (PtInRect(&ok, pt)) { *part = P_CLOSE + 1; return -1; }
-    } else {
-        int cw = VGA_W * s.scale, ch = VGA_H * s.scale, col = pt.x / cw, line = pt.y / ch;
-        if (line == 1 && col >= D_COLS - 6 && col < D_COLS - 3) { *part = P_CLOSE; return -1; }
-        if (line < D_LIST_TOP || line > D_LIST_BOTTOM)
-            return -1;
-        int i = s.top + line - D_LIST_TOP;
-        if (i >= s.rows.count || s.rows.rows[i].kind == SR_HEADER)
-            return -1;
-        *part = P_ROW;
-        if (s.rows.rows[i].kind == SR_CHOICE) {
-            int len = lstrlenW(s.rows.rows[i].value) + 4, start = D_COLS - 2 - len;
-            if (col == start) *part = P_LEFT;
-            if (col == start + len - 1) *part = P_RIGHT;
-        }
-        return i;
-    }
+    *part = close_part(pt);
+    if (*part != P_NONE)
+        return -1;
     for (int i = s.top; i < s.rows.count; i++) {
         RECT r;
         if (!row_rect(i, &r))
             break;
-        if (PtInRect(&r, pt) && s.rows.rows[i].kind != SR_HEADER) {
-            *part = s.style == UI_STYLE_MAIN ? main_hit_part(pt, i, r) : classic_hit_part(pt, i, r);
-            return i;
+        if (!PtInRect(&r, pt) || is_header(i))
+            continue;
+        switch (s.style) {
+        case UI_STYLE_CLASSIC: *part = classic_hit_part(pt, i, r); break;
+        case UI_STYLE_DOS:     *part = dos_hit_part(pt, i); break;
+        default:               *part = main_hit_part(pt, i, r); break;
         }
+        return i;
     }
     return -1;
 }
@@ -632,25 +842,18 @@ static void paint(HDC dc)
     }
 }
 
+static void paint_buffered(HDC dc, const RECT *rc, void *ctx)
+{
+    (void)rc; (void)ctx;
+    paint(dc);
+}
+
 static LRESULT CALLBACK proc(HWND hwnd, UINT m, WPARAM wp, LPARAM lp)
 {
     switch (m) {
-    case WM_PAINT: {
-        PAINTSTRUCT ps;
-        HDC dc = BeginPaint(hwnd, &ps);
-        RECT rc;
-        GetClientRect(hwnd, &rc);
-        HDC mem = CreateCompatibleDC(dc);                /* рисуем в памяти — без мигания */
-        HBITMAP bmp = CreateCompatibleBitmap(dc, rc.right, rc.bottom);
-        HGDIOBJ old = SelectObject(mem, bmp);
-        paint(mem);
-        BitBlt(dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
-        SelectObject(mem, old);
-        DeleteObject(bmp);
-        DeleteDC(mem);
-        EndPaint(hwnd, &ps);
+    case WM_PAINT:
+        ui_paint_buffered(hwnd, paint_buffered, NULL);
         return 0;
-    }
     case WM_ERASEBKGND:
         return 1;
     case WM_NCHITTEST: {                                  /* таскать окно за пустое место */
@@ -679,7 +882,7 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT m, WPARAM wp, LPARAM lp)
     case WM_LBUTTONUP: {
         POINT pt = { (short)LOWORD(lp), (short)HIWORD(lp) };
         int part, i = hit(pt, &part);
-        if (part == P_CLOSE || part == P_CLOSE + 1) {
+        if (part == P_CLOSE || part == P_OK) {
             settings_window_close();
         } else if (i >= 0) {
             select_row(i);
@@ -720,17 +923,7 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT m, WPARAM wp, LPARAM lp)
 
 void settings_window_show(HINSTANCE inst, HWND owner, UINT msg, int dpi, int style, const SettingRows *rows)
 {
-    static BOOL registered;
-    if (!registered) {
-        WNDCLASSEXW wc = { .cbSize = sizeof wc };
-        wc.lpfnWndProc = proc;
-        wc.hInstance = inst;
-        wc.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
-        wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
-        wc.lpszClassName = L"Polka.Settings";
-        RegisterClassExW(&wc);
-        registered = TRUE;
-    }
+    ui_register_class(inst, L"Polka.Settings", proc);
     s.owner = owner;
     s.msg = msg;
     s.rows = *rows;

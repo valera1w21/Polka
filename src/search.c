@@ -3,6 +3,7 @@
 #include <shellapi.h>
 #include <strsafe.h>
 #include "search.h"
+#include "text.h"
 #include "model.h"
 #include "calc.h"
 #include "winsettings.h"
@@ -147,6 +148,7 @@ static void add_files(Search *s, const wchar_t *query, const FileResults *files,
             if (!r)
                 return;
             StringCchCopyW(r->name, ARRAYSIZE(r->name), f->name);
+            text_strip_bidi(r->name);       /* скачанное с подвохом в имени — см. text.h */
             parent_of(f->path, r->detail);
             StringCchCopyW(r->target, ARRAYSIZE(r->target), f->path);
             StringCchCopyW(r->path, MAX_PATH, f->path);

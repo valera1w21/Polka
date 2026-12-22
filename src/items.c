@@ -11,6 +11,7 @@
 #include "classify.h"
 #include "settings.h"
 #include "steam.h"
+#include "text.h"
 
 #define MAX_ITEMS 2000
 
@@ -97,7 +98,12 @@ static BOOL url_has_icon(const wchar_t *path)
 {
     wchar_t file[MAX_PATH];
     GetPrivateProfileStringW(L"InternetShortcut", L"IconFile", L"", file, MAX_PATH, path);
-    return file[0] && GetFileAttributesW(file) != INVALID_FILE_ATTRIBUTES;
+    /* Значок на чужом компьютере в сети («\\сервер\…») не проверяем: такое
+       обращение отдаёт серверу имя пользователя Windows. Свои значки игр —
+       всегда на своём диске. */
+    if (!file[0] || PathIsNetworkPathW(file) || PathIsURLW(file) || (file[0] == L'\\' && file[1] == L'\\'))
+        return FALSE;
+    return GetFileAttributesW(file) != INVALID_FILE_ATTRIBUTES;
 }
 
 static unsigned steam_id_of(const wchar_t *target)
@@ -126,6 +132,13 @@ Item *items_push(ItemList *list)
 }
 
 /* Общая часть для файлов со стола и своих: подпись, значок, тип, группа. */
+int items_type_icon(const wchar_t *path, DWORD attrs)
+{
+    SHFILEINFOW info = { 0 };
+    return SHGetFileInfoW(path, attrs, &info, sizeof info, SHGFI_USEFILEATTRIBUTES | SHGFI_SYSICONINDEX)
+               ? info.iIcon : -1;
+}
+
 static void add_path(ItemList *list, const wchar_t *path, ItemSource source, int pin_group)
 {
     SHFILEINFOW info;
@@ -148,6 +161,7 @@ static void add_path(ItemList *list, const wchar_t *path, ItemSource source, int
         const wchar_t *slash = wcsrchr(path, L'\\');
         StringCchCopyW(item->name, 128, slash ? slash + 1 : path);
     }
+    text_strip_bidi(item->name);
 
     read_target(path, target, 1024);
     item->steam_id = steam_id_of(target);
@@ -203,6 +217,118 @@ static BOOL listed(const ItemList *list, const wchar_t *path)
         if (lstrcmpiW(list->items[i].path, path) == 0)
             return TRUE;
     return FALSE;
+}
+
+/* ---------- «Новое»: свежее из Загрузок ---------- */
+
+#define NEW_DAYS 7          /* что появилось за последнюю неделю */
+#define NEW_MAX  30         /* и не больше 30 штук — самые свежие */
+
+/* Ещё качается: такие файлы браузеры и торренты переименуют, когда докачают. */
+static BOOL still_downloading(const wchar_t *name)
+{
+    static const wchar_t *const kParts[] = {
+        L".crdownload", L".part", L".partial", L".opdownload", L".download", L".tmp", L".!qb", L".!ut",
+    };
+    const wchar_t *ext = extension_of(name);
+    for (size_t i = 0; i < ARRAYSIZE(kParts); i++)
+        if (lstrcmpiW(ext, kParts[i]) == 0)
+            return TRUE;
+    return FALSE;
+}
+
+static ULONGLONG filetime64(FILETIME t) { return ((ULONGLONG)t.dwHighDateTime << 32) | t.dwLowDateTime; }
+
+typedef struct { ULONGLONG time; DWORD attrs; wchar_t path[MAX_PATH]; } Fresh;
+
+static int newer_first(const void *a, const void *b)
+{
+    const Fresh *x = a, *y = b;
+    return x->time < y->time ? 1 : x->time > y->time ? -1 : 0;
+}
+
+/* Скачанное — чужое, поэтому с ним осторожнее, чем со своим столом:
+     — подпись — настоящее имя с расширением (Проводник обычно прячет
+       расширение, и «счёт.pdf.exe» выглядит как «счёт.pdf»);
+     — значок — общий по типу файла, а не свой: программа не притворится
+       документом, нарисовав себе значок PDF;
+     — внутрь ярлыков (.lnk, .url) не заглядываем: скачанный ярлык может
+       указывать на чужой компьютер в сети.
+   Сам файл не открывается и не читается. */
+static BOOL add_download(ItemList *list, const Fresh *f)
+{
+    if (settings_sub_get(SUB_HIDDEN, f->path, 0))  /* убрали с полки (Del) */
+        return FALSE;
+    Item *item = items_push(list);
+    if (!item)
+        return FALSE;
+    const wchar_t *file = wcsrchr(f->path, L'\\');
+    file = file ? file + 1 : f->path;
+    StringCchCopyW(item->path, MAX_PATH, f->path);
+    StringCchCopyW(item->name, ARRAYSIZE(item->name), file);
+    text_strip_bidi(item->name);
+    item->icon = items_type_icon(file, f->attrs);
+    item->type = type_of(file, f->attrs, L"", &item->shortcut);   /* пустая цель — в ярлык не смотрим */
+    item->source = SRC_NEW;
+    item->group = GROUP_OTHER;                   /* в Классике и DOS — сверху «Остального» */
+    item->time = f->time;
+    StringCchCopyW(item->kind, ARRAYSIZE(item->kind), L"НОВОЕ");
+    return TRUE;
+}
+
+static void scan_downloads(ItemList *list)
+{
+    PWSTR dir = NULL;
+    wchar_t pattern[MAX_PATH];
+    WIN32_FIND_DATAW fd;
+    FILETIME now_ft;
+    Fresh *fresh = NULL;
+    int count = 0, cap = 0;
+
+    if (FAILED(SHGetKnownFolderPath(&FOLDERID_Downloads, 0, NULL, &dir)))
+        return;
+    GetSystemTimeAsFileTime(&now_ft);
+    ULONGLONG since = filetime64(now_ft) - (ULONGLONG)NEW_DAYS * 24 * 3600 * 10000000ULL;
+    HANDLE h = SUCCEEDED(StringCchPrintfW(pattern, MAX_PATH, L"%s\\*", dir))
+               ? FindFirstFileW(pattern, &fd) : INVALID_HANDLE_VALUE;
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (!lstrcmpW(fd.cFileName, L".") || !lstrcmpW(fd.cFileName, L"..") ||
+                (fd.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) ||
+                !lstrcmpiW(fd.cFileName, L"desktop.ini") || still_downloading(fd.cFileName))
+                continue;
+            /* Когда файл появился: браузер иногда ставит дату с сервера (старую),
+               поэтому берём позднюю из «создан» и «изменён». */
+            ULONGLONG created = filetime64(fd.ftCreationTime), written = filetime64(fd.ftLastWriteTime);
+            ULONGLONG when = created > written ? created : written;
+            if (when < since)
+                continue;
+            if (count == cap) {
+                int grown_cap = cap ? cap * 2 : 64;
+                Fresh *grown = realloc(fresh, (size_t)grown_cap * sizeof *fresh);
+                if (!grown)
+                    break;
+                fresh = grown;
+                cap = grown_cap;
+            }
+            fresh[count].time = when;
+            fresh[count].attrs = fd.dwFileAttributes;
+            if (SUCCEEDED(StringCchPrintfW(fresh[count].path, MAX_PATH, L"%s\\%s", dir, fd.cFileName)))
+                count++;
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    CoTaskMemFree(dir);
+
+    if (count > 1)
+        qsort(fresh, (size_t)count, sizeof *fresh, newer_first);
+    for (int i = 0, added = 0; i < count && added < NEW_MAX; i++) {
+        if (listed(list, fresh[i].path))           /* уже на полке (закреплён) — второй раз не нужен */
+            continue;
+        if (add_download(list, &fresh[i]))
+            added++;
+    }
+    free(fresh);
 }
 
 static void add_pin(const wchar_t *path, DWORD group, void *ctx)
@@ -266,6 +392,7 @@ void items_scan(ItemList *list)
     scan_folder(list, &FOLDERID_PublicDesktop);
     settings_sub_enum(SUB_PINS, add_pin, list);
     steam_scan(list);
+    scan_downloads(list);
     drop_hidden_steam(list);
     drop_steam_duplicates(list);
     if (list->count > 1)

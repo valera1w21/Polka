@@ -2,6 +2,37 @@
 #include "ui.h"
 #include "vga_font.h"
 
+void ui_paint_buffered(HWND hwnd, void (*draw)(HDC dc, const RECT *rc, void *ctx), void *ctx)
+{
+    PAINTSTRUCT ps;
+    RECT rc;
+    HDC dc = BeginPaint(hwnd, &ps);
+    GetClientRect(hwnd, &rc);
+    HDC mem = CreateCompatibleDC(dc);
+    HBITMAP bmp = CreateCompatibleBitmap(dc, rc.right, rc.bottom);
+    HGDIOBJ old = SelectObject(mem, bmp);
+    draw(mem, &rc, ctx);
+    BitBlt(dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
+    SelectObject(mem, old);
+    DeleteObject(bmp);
+    DeleteDC(mem);
+    EndPaint(hwnd, &ps);
+}
+
+void ui_register_class(HINSTANCE inst, const wchar_t *name, WNDPROC proc)
+{
+    WNDCLASSEXW wc = { .cbSize = sizeof wc };
+    if (GetClassInfoExW(inst, name, &wc))
+        return;                                   /* уже есть */
+    wc.cbSize = sizeof wc;
+    wc.lpfnWndProc = proc;
+    wc.hInstance = inst;
+    wc.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
+    wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
+    wc.lpszClassName = name;
+    RegisterClassExW(&wc);
+}
+
 HFONT ui_font(int px_height, int weight, const wchar_t *face, DWORD quality)
 {
     return CreateFontW(-px_height, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
@@ -21,6 +52,25 @@ void ui_text(HDC dc, HFONT f, COLORREF c, const wchar_t *s, RECT r, UINT flags)
     SetTextColor(dc, c);
     SetBkMode(dc, TRANSPARENT);
     DrawTextW(dc, s, -1, &r, flags | DT_NOPREFIX);
+}
+
+/* Контур прямоугольника толщиной t одним цветом. */
+static void outline(HDC dc, RECT r, COLORREF c, int t)
+{
+    RECT a = { r.left, r.top, r.right, r.top + t }, b = { r.left, r.top, r.left + t, r.bottom };
+    RECT d = { r.left, r.bottom - t, r.right, r.bottom }, e = { r.right - t, r.top, r.right, r.bottom };
+    ui_fill(dc, a, c);
+    ui_fill(dc, b, c);
+    ui_fill(dc, d, c);
+    ui_fill(dc, e, c);
+}
+
+void ui_etched(HDC dc, RECT r, int t)
+{
+    RECT light = r;
+    OffsetRect(&light, t, t);
+    outline(dc, light, UI95_LIGHT, t);       /* светлая линия на пиксель ниже и правее… */
+    outline(dc, r, UI95_SHADOW, t);          /* …а тёмная поверх — получается «вырезанная» черта */
 }
 
 void ui_bevel(HDC dc, RECT r, BOOL raised, int t)
@@ -89,6 +139,23 @@ static void cell(UiCells *c, int row, int col, wchar_t ch, int fg, int bg)
     c->ch[row][col] = ch;
     c->fg[row][col] = (BYTE)fg;
     c->bg[row][col] = (BYTE)bg;
+}
+
+void ui_cells_repeat(UiCells *c, int row, int col, wchar_t ch, int count, int fg, int bg)
+{
+    for (int i = 0; i < count; i++)
+        cell(c, row, col + i, ch, fg, bg);
+}
+
+void ui_cells_center(UiCells *c, int row, int col, const wchar_t *s, int width, int fg, int bg)
+{
+    int len = lstrlenW(s);
+    if (len > width)
+        len = width;
+    ui_cells_put(c, row, col, L"", width, fg, bg);
+    wchar_t buf[UI_CELLS_MAX_COLS + 1];
+    StringCchCopyNW(buf, ARRAYSIZE(buf), s, (size_t)len);
+    ui_cells_put(c, row, col + (width - len) / 2, buf, -1, fg, bg);
 }
 
 void ui_cells_frame(UiCells *c, int top, int left, int bottom, int right, int fg, int bg)

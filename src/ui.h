@@ -27,10 +27,17 @@ enum { UI_STYLE_MAIN, UI_STYLE_CLASSIC, UI_STYLE_DOS };
 #define UI95_NAVY   RGB(0, 0, 128)
 #define UI95_TEAL   RGB(0, 128, 128)
 
+/* WM_PAINT без мигания: draw рисует в память (rc — вся клиентская часть),
+   потом картинка разом выводится на экран. */
+void  ui_paint_buffered(HWND hwnd, void (*draw)(HDC dc, const RECT *rc, void *ctx), void *ctx);
+/* Класс окна Полки (свой значок, обычная стрелка); второй раз — ничего не делает. */
+void  ui_register_class(HINSTANCE inst, const wchar_t *name, WNDPROC proc);
+
 HFONT ui_font(int px_height, int weight, const wchar_t *face, DWORD quality);
 void  ui_fill(HDC dc, RECT r, COLORREF c);
 void  ui_text(HDC dc, HFONT f, COLORREF c, const wchar_t *s, RECT r, UINT flags);
 void  ui_bevel(HDC dc, RECT r, BOOL raised, int thickness);            /* рамка 95-го: выпуклая или вдавленная */
+void  ui_etched(HDC dc, RECT r, int thickness);                        /* «вырезанная» рамка, как у group box */
 void  ui_button95(HDC dc, HFONT f, RECT r, const wchar_t *label, BOOL pressed, BOOL is_default, int thickness);
 
 /* ---- DOS: экран из клеток ---- */
@@ -49,6 +56,8 @@ typedef struct {
 void ui_cells_clear(UiCells *c, int cols, int rows, int fg, int bg);
 /* Текст с клетки (row, col). width < 0 — сколько есть, иначе добить пробелами/обрезать. */
 void ui_cells_put(UiCells *c, int row, int col, const wchar_t *s, int width, int fg, int bg);
+void ui_cells_center(UiCells *c, int row, int col, const wchar_t *s, int width, int fg, int bg);  /* по середине width */
+void ui_cells_repeat(UiCells *c, int row, int col, wchar_t ch, int count, int fg, int bg);         /* ch count раз */
 void ui_cells_frame(UiCells *c, int top, int left, int bottom, int right, int fg, int bg);  /* двойная рамка */
 void ui_cells_hline(UiCells *c, int row, int left, int right, int fg, int bg);             /* ╟────╢ */
 /* Разбить текст по словам на строки шириной width; вернёт, сколько строк заняло. */

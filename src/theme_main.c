@@ -9,6 +9,7 @@ enum {
     W = 900, H = 540, SIDEBAR = 200, PAD = 18,
     SEARCH_H = 38, TITLE_Y = 70, GRID_Y = 100,
     TAB_H = 38, TABS_Y = 58, GRID_H = 400,
+    STATS_Y = 318, STATS_H = 132,     /* плашка «Компьютер» в левой колонке */
 };
 
 #define C_BG       RGB(23, 24, 29)
@@ -26,6 +27,7 @@ enum { F_LABEL, F_HEAD, F_SMALL, F_TITLE };
 static COLORREF tab_color(int tab)
 {
     static const COLORREF c[TAB_COUNT] = {
+        RGB(110, 170, 240),                                   /* Новое */
         RGB(141, 146, 160), RGB(208, 138, 69), RGB(70, 170, 150), RGB(147, 130, 196), RGB(201, 204, 214),
     };
     return c[tab];
@@ -89,6 +91,45 @@ static RECT grid_rect(const View *v)
 
 static int cell_w(const View *v) { RECT g = grid_rect(v); return (g.right - g.left) / per_row_(v); }
 
+static RECT stats_rect(const View *v)
+{
+    RECT r = { px(v, 12), px(v, STATS_Y), px(v, SIDEBAR - 12), px(v, STATS_Y + STATS_H) };
+    return r;
+}
+
+/* «Компьютер»: сколько занято процессора, памяти и видеокарты — полосками.
+   Щелчок по плашке открывает «Глазок» (подробно, по программам). */
+static void paint_stats(const View *v, HDC dc)
+{
+    static const wchar_t *const kNames[3] = { L"ЦП", L"Память", L"Видео" };
+    if (!v->stats)
+        return;
+    RECT box = stats_rect(v);
+    fill_round(dc, &box, mix_color(C_BG, C_SIDE, pulse_level(v, HIT_STATS, 0, 0) ? 0 : 128), px(v, 12));
+    RECT head = { box.left + px(v, 12), box.top + px(v, 8), box.right - px(v, 10), box.top + px(v, 26) };
+    text_out(dc, v->font[F_SMALL], C_MUTED, L"Компьютер", &head, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+    int values[3] = { v->stats->cpu, v->stats->ram, v->stats->gpu };
+    for (int i = 0; i < 3; i++) {
+        int y = box.top + px(v, 30) + i * px(v, 24);
+        RECT label = { box.left + px(v, 12), y, box.right - px(v, 12), y + px(v, 16) };
+        wchar_t value[16];
+        stat_text(values[i], value, 16);
+        text_out(dc, v->font[F_SMALL], C_TEXT, kNames[i], &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        text_out(dc, v->font[F_SMALL], C_TEXT, value, &label, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+        RECT track = { label.left, y + px(v, 18), label.right, y + px(v, 21) };
+        fill_round(dc, &track, C_ACTIVE, px(v, 3));
+        if (values[i] > 0) {
+            RECT bar = track;
+            bar.right = track.left + (track.right - track.left) * values[i] / 100;
+            if (bar.right - bar.left >= px(v, 3))
+                fill_round(dc, &bar, load_color(values[i]), px(v, 3));
+        }
+    }
+    RECT more = { box.left + px(v, 12), box.bottom - px(v, 26), box.right - px(v, 10), box.bottom - px(v, 6) };
+    text_out(dc, v->font[F_SMALL], RGB(110, 170, 240), L"Посмотреть всё  ›", &more, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+}
+
 static void paint_sidebar(const View *v, HDC dc)
 {
     const Model *m = &v->model;
@@ -113,6 +154,8 @@ static void paint_sidebar(const View *v, HDC dc)
         StringCchPrintfW(n, 16, L"%d", m->count[t]);
         text_out(dc, v->font[F_SMALL], C_MUTED, n, &label, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
     }
+
+    paint_stats(v, dc);
 
     /* Горячая клавиша и кнопка «Вид». */
     wchar_t hk[64];
@@ -167,6 +210,7 @@ static void paint_grid(const View *v, HDC dc)
         RECT msg = { g.left, g.top + px(v, 40), g.right, g.top + px(v, 120) };
         const wchar_t *text = m->query[0] ? L"Ничего не найдено. Backspace — стереть, Esc — очистить поиск."
                             : pane == TAB_RECENT ? L"Здесь появится то, что ты запускал через полку."
+                            : pane == TAB_NEW ? L"Здесь появится то, что ты скачаешь, — сразу, как только докачается."
                             : L"Пусто. Правая кнопка — «Добавить файл» или «Добавить папку».";
         text_out(dc, v->font[F_LABEL], C_MUTED, text, &msg, DT_CENTER | DT_WORDBREAK);
         return;
@@ -296,15 +340,28 @@ static void paint_(const View *v, HDC dc, const RECT *rc)
              &foot, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
 
+/* Кнопки слева внизу и плашка «Компьютер» — они есть и при поиске, и без него. */
+static BOOL sidebar_hit(const View *v, POINT pt, Hit *h)
+{
+    RECT view = view_button(v), settings = settings_button(v), stats = stats_rect(v);
+    if (PtInRect(&view, pt))
+        h->kind = HIT_VIEW;
+    else if (PtInRect(&settings, pt))
+        h->kind = HIT_SETTINGS;
+    else if (v->stats && PtInRect(&stats, pt))
+        h->kind = HIT_STATS;
+    else
+        return FALSE;
+    return TRUE;
+}
+
 static Hit hit_(const View *v, POINT pt)
 {
     Hit h = { HIT_BACKGROUND, -1, -1, 0 };
+    if (sidebar_hit(v, pt, &h))
+        return h;
     if (v->search) {
         RECT area = list_rect(v);
-        RECT b = view_button(v);
-        if (PtInRect(&b, pt)) { h.kind = HIT_VIEW; return h; }
-        b = settings_button(v);
-        if (PtInRect(&b, pt)) { h.kind = HIT_SETTINGS; return h; }
         if (!PtInRect(&area, pt))
             return h;
         int i = v->search->scroll + (pt.y - area.top) / px(v, ROW_H);
@@ -318,11 +375,6 @@ static Hit hit_(const View *v, POINT pt)
         RECT r = tab_rect(v, t);
         if (PtInRect(&r, pt)) { h.kind = HIT_PANE; h.pane = t; return h; }
     }
-    RECT b = view_button(v);
-    if (PtInRect(&b, pt)) { h.kind = HIT_VIEW; return h; }
-    b = settings_button(v);
-    if (PtInRect(&b, pt)) { h.kind = HIT_SETTINGS; return h; }
-
     RECT g = grid_rect(v);
     if (!PtInRect(&g, pt))
         return h;

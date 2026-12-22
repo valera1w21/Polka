@@ -6,8 +6,9 @@
 #include "items.h"
 
 /* Вкладки основного вида. В видах «Классика» и DOS колонки — это сами
-   группы (0 Игры, 1 Код, 2 Остальное). */
-enum { TAB_RECENT, TAB_GAMES, TAB_CODE, TAB_OTHER, TAB_ALL, TAB_COUNT };
+   группы (0 Игры, 1 Код, 2 Остальное); свежее из Загрузок («Новое») там
+   стоит первым в «Остальном». */
+enum { TAB_NEW, TAB_RECENT, TAB_GAMES, TAB_CODE, TAB_OTHER, TAB_ALL, TAB_COUNT };
 #define PANE_MAX TAB_COUNT
 
 typedef enum { PANES_TABS, PANES_GROUPS } PaneMode;

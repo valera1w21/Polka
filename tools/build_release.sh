@@ -11,13 +11,13 @@ if ! [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then
 fi
 Z="${PYTHON:-python3} -m ziglang"
 mkdir -p build
-$Z rc /nologo /i res /fo build/app.res res/app.rc
+# Тот же номер — в «Свойства» файла: 1.3.2 → 1,3,2,0.
+IFS=. read -r V1 V2 V3 V4 <<< "$VERSION"
+RC_VERSION="${V1:-0},${V2:-0},${V3:-0},${V4:-0}"
+$Z rc /nologo /i res /d "POLKA_RC_VERSION=$RC_VERSION" /d "POLKA_RC_TEXT=\"$VERSION\"" /fo build/app.res res/app.rc
 $Z cc -target x86_64-windows-gnu -std=c11 -O2 -s -Wall -Wextra \
   -DUNICODE -D_UNICODE -municode "-DPOLKA_VERSION_STR=\"$VERSION\"" \
-  -o build/Polka.exe \
-  src/main.c src/model.c src/items.c src/steam.c src/picture.c src/classify.c src/desktop.c src/trigger.c \
-  src/settings.c src/draw.c src/theme_main.c src/theme_classic.c src/theme_dos.c src/vga_font.c src/calc.c \
-  src/winsettings.c src/apps.c src/filesearch.c src/search.c src/update.c src/update_window.c src/smooth.c src/ui.c src/settings_window.c src/sysdll.c \
+  -o build/Polka.exe src/*.c \
   build/app.res -Wl,--subsystem,windows \
   -lshell32 -lshlwapi -lole32 -luuid -lcomctl32 -lcomdlg32 \
   -lwindowscodecs -ladvapi32 -lgdi32 -luser32 -lkernel32

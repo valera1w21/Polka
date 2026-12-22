@@ -491,25 +491,18 @@ static void press(int which)
     PostMessageW(w.owner, w.msg, (WPARAM)action, 0);
 }
 
+static void paint_buffered(HDC dc, const RECT *rc, void *ctx)
+{
+    (void)rc; (void)ctx;
+    paint(dc);
+}
+
 static LRESULT CALLBACK proc(HWND hwnd, UINT m, WPARAM wp, LPARAM lp)
 {
     switch (m) {
-    case WM_PAINT: {
-        PAINTSTRUCT ps;
-        HDC dc = BeginPaint(hwnd, &ps);
-        RECT rc;
-        GetClientRect(hwnd, &rc);
-        HDC mem = CreateCompatibleDC(dc);                /* рисуем в памяти — без мигания */
-        HBITMAP bmp = CreateCompatibleBitmap(dc, rc.right, rc.bottom);
-        HGDIOBJ old = SelectObject(mem, bmp);
-        paint(mem);
-        BitBlt(dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
-        SelectObject(mem, old);
-        DeleteObject(bmp);
-        DeleteDC(mem);
-        EndPaint(hwnd, &ps);
+    case WM_PAINT:
+        ui_paint_buffered(hwnd, paint_buffered, NULL);
         return 0;
-    }
     case WM_ERASEBKGND:
         return 1;
     case WM_NCHITTEST: {                                  /* окно таскается за любое пустое место */
@@ -566,17 +559,7 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT m, WPARAM wp, LPARAM lp)
 
 void update_window_show(HINSTANCE inst, HWND owner, UINT msg, const UpdateInfo *info, int dpi, int style)
 {
-    static BOOL registered;
-    if (!registered) {
-        WNDCLASSEXW wc = { .cbSize = sizeof wc };
-        wc.lpfnWndProc = proc;
-        wc.hInstance = inst;
-        wc.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
-        wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
-        wc.lpszClassName = L"Polka.Update";
-        RegisterClassExW(&wc);
-        registered = TRUE;
-    }
+    ui_register_class(inst, L"Polka.Update", proc);
     w.owner = owner;
     w.msg = msg;
     w.info = *info;

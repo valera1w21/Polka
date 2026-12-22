@@ -395,7 +395,7 @@ static BYTE *http_get(const wchar_t *url, DWORD limit, DWORD *size, BOOL json, c
             goto fail;
         if (!avail)
             break;
-        if (got + avail > limit) {
+        if (avail > limit - got) {          /* так, а не got + avail: сумма могла бы переполниться */
             *error = L"Файл обновления подозрительно большой — не качаю.";
             goto fail;
         }

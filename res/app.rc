@@ -14,9 +14,17 @@
 14 ICON "c95_program.ico"
 15 ICON "c95_shortcut.ico"
 
+/* Номер версии в «Свойствах» файла. При выпуске его подставляет
+   tools/build_release.sh из тега (например, /d POLKA_RC_VERSION=1,3,2,0);
+   у сборки дома (build.bat) — «dev». */
+#ifndef POLKA_RC_VERSION
+#define POLKA_RC_VERSION 0,0,0,0
+#define POLKA_RC_TEXT "dev"
+#endif
+
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,2,0,0
- PRODUCTVERSION 1,2,0,0
+ FILEVERSION POLKA_RC_VERSION
+ PRODUCTVERSION POLKA_RC_VERSION
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -26,8 +34,8 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "Polka - clean desktop, programs on a shelf"
       VALUE "ProductName", "Polka"
-      VALUE "FileVersion", "1.2"
-      VALUE "ProductVersion", "1.2"
+      VALUE "FileVersion", POLKA_RC_TEXT
+      VALUE "ProductVersion", POLKA_RC_TEXT
     END
   END
   BLOCK "VarFileInfo"

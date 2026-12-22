@@ -24,6 +24,8 @@ int main(int argc, char **argv)
     else if (!strcmp(a, "taskbar")) PostMessageW(w, RegisterWindowMessageW(L"TaskbarCreated"), 0, 0);
     else if (!strcmp(a, "msg") && argc > 4) PostMessageW(w, (UINT)strtol(argv[2], NULL, 0), (WPARAM)strtol(argv[3], NULL, 0), (LPARAM)strtol(argv[4], NULL, 0));
     else if (!strcmp(a, "fakeupdate")) PostMessageW(w, WM_APP + 10, argc > 2 ? atoi(argv[2]) : 1, 0);
+    else if (!strcmp(a, "theme") && argc > 2) PostMessageW(w, WM_APP + 12, atoi(argv[2]), 0);
+    else if (!strcmp(a, "setting") && argc > 3) PostMessageW(w, WM_APP + 8, atoi(argv[2]), atoi(argv[3]));
     else if (!strcmp(a, "cmd") && argc > 2) PostMessageW(w, WM_APP + 9, atoi(argv[2]), argc > 3 ? atoi(argv[3]) : -1);
     Sleep(400);
     RECT r; GetWindowRect(w, &r);

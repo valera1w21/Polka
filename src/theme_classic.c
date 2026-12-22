@@ -4,7 +4,7 @@
 #include <strsafe.h>
 #include "view.h"
 #include "groups.h"
-#include "settings.h"
+#include "prefs.h"
 
 enum {
     W = 900, H = 500, TITLE_H = 24, SEARCH_Y = 34, SEARCH_H = 22, BOX_Y = 74,
@@ -34,7 +34,7 @@ static void load_icons(void)
         g_icon[i] = (HICON)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(10 + i), IMAGE_ICON, 32, 32, 0);
 
     wchar_t file[MAX_PATH];
-    if (!settings_get_text(SET_CLASSIC_ICONS, file, MAX_PATH))
+    if (!pref_text(TEXT_CLASSIC_ICONS, file, MAX_PATH))
         return;
     static const struct { int slot, index; } kShell32[] = {
         { I_DOC, 0 }, { I_PROGRAM, 2 }, { I_FOLDER, 3 }, { I_ARROW, 29 },
@@ -159,6 +159,14 @@ static void button_pressed(const View *v, HDC dc, RECT r, const wchar_t *text, B
     if (pressed)
         OffsetRect(&r, px(v, 1), px(v, 1));
     text_out(dc, v->font[F_BOLD], C_TEXT, text, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+}
+
+/* Окошко i (0..2) в строке состояния справа. */
+static RECT stat_pane(const View *v, int i)
+{
+    int w = px(v, 92), right = px(v, W - 4) - (2 - i) * (w + px(v, 3));
+    RECT r = { right - w, px(v, H - STATUS_H - 2), right, px(v, H - 4) };
+    return r;
 }
 
 static void button(const View *v, HDC dc, RECT r, const wchar_t *text)
@@ -361,6 +369,22 @@ static void paint_(const View *v, HDC dc, const RECT *rc)
             paint_box(v, dc, g);
 
     RECT status = { px(v, 4), px(v, H - STATUS_H - 2), px(v, W - 4), px(v, H - 4) };
+    if (v->stats) {
+        /* Справа в строке состояния — три окошка: ЦП, Память, Видео (щелчок — «Глазок»). */
+        static const wchar_t *const kNames[3] = { L"ЦП", L"Память", L"Видео" };
+        int values[3] = { v->stats->cpu, v->stats->ram, v->stats->gpu };
+        for (int i = 0; i < 3; i++) {
+            RECT pane = stat_pane(v, i);
+            bevel(v, dc, pane, FALSE);
+            wchar_t value[16], text[40];
+            stat_text(values[i], value, 16);
+            StringCchPrintfW(text, 40, L"%s: %s", kNames[i], value);
+            RECT pt = pane;
+            InflateRect(&pt, -px(v, 4), 0);
+            text_out(dc, v->font[F_TEXT], C_TEXT, text, &pt, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        }
+        status.right = stat_pane(v, 0).left - px(v, 3);
+    }
     bevel(v, dc, status, FALSE);
     RECT st = status;
     InflateRect(&st, -px(v, 6), 0);
@@ -374,6 +398,10 @@ static void paint_(const View *v, HDC dc, const RECT *rc)
 static Hit hit_(const View *v, POINT pt)
 {
     Hit h = { HIT_BACKGROUND, -1, -1, 0 };
+    for (int i = 0; v->stats && i < 3; i++) {
+        RECT pane = stat_pane(v, i);
+        if (PtInRect(&pane, pt)) { h.kind = HIT_STATS; return h; }
+    }
     RECT b = close_button(v);
     if (PtInRect(&b, pt)) { h.kind = HIT_CLOSE; return h; }
     b = view_button(v);

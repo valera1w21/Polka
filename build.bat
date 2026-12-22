@@ -52,11 +52,13 @@ echo [build] resources...
 "%ZIG%" rc /nologo /i res /fo build\app.res res\app.rc
 if errorlevel 1 goto failed
 
+rem ---- Every .c file in src: a new file is picked up by itself.
+set "SOURCES="
+for %%F in (src\*.c) do call set "SOURCES=%%SOURCES%% %%F"
+
 echo [build] program... the first run can take a few minutes, later runs are fast.
 "%ZIG%" cc -target x86_64-windows-gnu -std=c11 -O2 -s -Wall -Wextra -DUNICODE -D_UNICODE -municode ^
-    -o build\Polka.exe ^
-    src\main.c src\model.c src\items.c src\steam.c src\picture.c src\classify.c src\desktop.c src\trigger.c src\settings.c src\draw.c src\theme_main.c src\theme_classic.c src\theme_dos.c src\vga_font.c src\calc.c src\winsettings.c src\apps.c src\filesearch.c src\search.c src\update.c src\update_window.c src\smooth.c src\ui.c src\settings_window.c src\sysdll.c ^
-    build\app.res ^
+    -o build\Polka.exe %SOURCES% build\app.res ^
     -Wl,--subsystem,windows ^
     -lshell32 -lshlwapi -lole32 -luuid -lcomctl32 -lcomdlg32 -lwindowscodecs -ladvapi32 -lgdi32 -luser32 -lkernel32
 if errorlevel 1 goto failed

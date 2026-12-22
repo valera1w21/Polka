@@ -7,8 +7,9 @@
 #include "items.h"
 #include "model.h"
 #include "search.h"
+#include "sysstat.h"
 
-typedef enum { HIT_NONE, HIT_ITEM, HIT_PANE, HIT_VIEW, HIT_KEY, HIT_CLOSE, HIT_BACKGROUND, HIT_ROW, HIT_SETTINGS } HitKind;
+typedef enum { HIT_NONE, HIT_ITEM, HIT_PANE, HIT_VIEW, HIT_KEY, HIT_CLOSE, HIT_BACKGROUND, HIT_ROW, HIT_SETTINGS, HIT_STATS } HitKind;
 
 typedef struct {
     HitKind kind;
@@ -54,6 +55,7 @@ struct View {
     HFONT           font[4];        /* у каждого вида свои */
     Pulse           pulse;          /* вспышка после щелчка (level 0 — нет) */
     int             icon_size;      /* основной вид: 0 — маленькие, 1 — обычные, 2 — крупные */
+    const SysStat  *stats;          /* загрузка компьютера; NULL — выключено в настройках */
 };
 
 extern const Theme THEME_MAIN, THEME_CLASSIC, THEME_DOS;
@@ -63,6 +65,8 @@ int  px(const View *v, int value);                       /* размер под 
 HFONT make_font(int pixel_height, int weight, const wchar_t *face, DWORD quality);
 void fill_rect(HDC dc, const RECT *r, COLORREF color);
 COLORREF mix_color(COLORREF a, COLORREF b, int level);    /* level 0 — a, 255 — b */
+void     stat_text(int percent, wchar_t *out, size_t cap); /* «12%» или «—», если неизвестно */
+COLORREF load_color(int percent);                          /* зелёный → оранжевый → красный */
 int  pulse_level(const View *v, HitKind kind, int pane, int pos);  /* 0 — эта штука не вспыхивает */
 void fill_round(HDC dc, const RECT *r, COLORREF color, int radius);
 void frame_rect(HDC dc, const RECT *r, COLORREF color, int width);

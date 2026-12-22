@@ -13,10 +13,8 @@
 #define SUB_HIDDEN L"Hidden"
 #define SUB_SEARCH_DIRS L"SearchFolders"   /* свои папки для поиска файлов: путь = 1 */
 
-/* Файл, из которого вид «Классика» берёт значки (например, shell32.dll от Windows 98). */
-#define SET_CLASSIC_ICONS L"ClassicIconsFile"
-#define SET_UPDATE_AUTO   L"UpdateCheck"      /* 1 — проверять обновления самой (по умолчанию) */
-#define SET_UPDATE_SKIP   L"UpdateSkip"       /* версия, которую попросили пропустить */
+/* Отдельные настройки (вид, горячая клавиша…) — в prefs.h: там их имена,
+   значения по умолчанию и проверка. Здесь — только как читать и писать реестр. */
 
 DWORD settings_get(const wchar_t *name, DWORD fallback);
 void  settings_set(const wchar_t *name, DWORD value);

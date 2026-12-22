@@ -1,0 +1,48 @@
+#!/bin/bash
+# Собрать и прогнать проверки из test/ (test_*.c):
+#     bash tools/run_tests.sh
+# На Windows (Git Bash) проверки запускаются как есть, на Linux — через Wine.
+#
+# Проверки собираются со всеми файлами src/, КРОМЕ главного окна (main.c и
+# его части — список ниже). Так заодно проверяется, что остальные модули от
+# главного окна не зависят: если кто-то из них полезет в общее состояние
+# Полки (app.h), сборка проверок сломается. Это защита от «спагетти».
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+APP_PARTS='main|shelf|actions|menus|input|settings_page|app_update'
+
+if command -v zig >/dev/null 2>&1; then Z=zig; else Z="${PYTHON:-python3} -m ziglang"; fi
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) RUN=() ;;
+    *) RUN=(wine) ;;
+esac
+
+LIB=()
+for f in src/*.c; do
+    [[ "$(basename "$f" .c)" =~ ^($APP_PARTS)$ ]] || LIB+=("$f")
+done
+
+mkdir -p build/test
+$Z rc /nologo /i res /fo build/test/app.res res/app.rc
+
+failed=0
+for t in test/test_*.c; do
+    name=$(basename "$t" .c)
+    echo "== $name"
+    $Z cc -target x86_64-windows-gnu -std=c11 -O1 -Wall -Wextra -DUNICODE -D_UNICODE \
+        -o "build/test/$name.exe" "$t" "${LIB[@]}" build/test/app.res \
+        -lshell32 -lshlwapi -lole32 -luuid -lcomctl32 -lcomdlg32 -lwindowscodecs -ladvapi32 -lgdi32 -luser32 -lkernel32
+    out=$("${RUN[@]}" "build/test/$name.exe" 2>&1 | tr -d '\r') || true
+    echo "$out" | grep -E '^FAIL' || true
+    pass=$(echo "$out" | grep -c '^PASS' || true)
+    fail=$(echo "$out" | grep -c '^FAIL' || true)
+    echo "   прошло: $pass, не прошло: $fail"
+    [ "$fail" -eq 0 ] && [ "$pass" -gt 0 ] || failed=1
+done
+
+if [ "$failed" -ne 0 ]; then
+    echo "ЕСТЬ ОШИБКИ" >&2
+    exit 1
+fi
+echo "Все проверки прошли."

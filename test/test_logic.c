@@ -4,6 +4,7 @@
 #include "../src/groups.h"
 #include "../src/classify.h"
 #include "../src/trigger.h"
+#include "../src/text.h"
 
 static int failed;
 #define CHECK(cond, what) do { if (cond) printf("PASS %s\n", what); else { printf("FAIL %s\n", what); failed++; } } while (0)
@@ -55,6 +56,13 @@ int main(void)
     corner_tick(&s, FALSE, FALSE);
     fired = corner_tick(&s, TRUE, FALSE);
     CHECK(fired == 0, "passing through the corner does not fire");
+
+    /* Подписи: знаки направления письма (трюк с «перевёрнутым» расширением) убираются. */
+    wchar_t trick[] = L"photo\x202Egpj.exe", clean[] = L"Отчёт за декабрь.pdf";
+    text_strip_bidi(trick);
+    CHECK(lstrcmpW(trick, L"photogpj.exe") == 0, "bidi override removed from a file name");
+    text_strip_bidi(clean);
+    CHECK(lstrcmpW(clean, L"Отчёт за декабрь.pdf") == 0, "ordinary names stay as they are");
 
     printf(failed ? "FAILED: %d\n" : "ALL OK\n", failed);
     return failed;

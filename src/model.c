@@ -31,6 +31,7 @@ const wchar_t *model_pane_title(const Model *m, int pane)
     if (m->mode == PANES_GROUPS)
         return group_name(pane);
     switch (pane) {
+    case TAB_NEW:    return L"Новое";
     case TAB_RECENT: return L"Недавние";
     case TAB_ALL:    return m->query[0] ? L"Найдено" : L"Все";
     default:         return group_name(pane - TAB_GAMES);
@@ -73,16 +74,34 @@ static BOOL ensure_cap(Model *m, int need)
 
 static void add(Model *m, int pane, int item) { m->idx[pane][m->count[pane]++] = item; }
 
-/* В найденном сначала то, что совпало с начала слова, потом остальное. */
+/* В найденном сначала то, что совпало с начала слова, потом остальное.
+   Свежее из Загрузок сюда не идёт — у него своё место (add_new). */
 static void add_all_matches(Model *m, const ItemList *list, int pane, int want_group)
 {
     for (int pass = 2; pass >= 1; pass--)
         for (int i = 0; i < list->count; i++) {
+            if (list->items[i].source == SRC_NEW)
+                continue;
             if (want_group >= 0 && list->items[i].group != want_group)
                 continue;
             int score = m->query[0] ? model_match(list->items[i].name, m->query) : 2;
             if (score == pass)
                 add(m, pane, i);
+        }
+}
+
+/* Свежее из Загрузок — самое новое первым. */
+static void add_new(Model *m, const ItemList *list, int pane)
+{
+    int first = m->count[pane];
+    for (int i = 0; i < list->count; i++)
+        if (list->items[i].source == SRC_NEW && model_match(list->items[i].name, m->query))
+            add(m, pane, i);
+    for (int a = first + 1; a < m->count[pane]; a++)          /* вставками по времени: их мало */
+        for (int b = a; b > first && list->items[m->idx[pane][b]].time > list->items[m->idx[pane][b - 1]].time; b--) {
+            int t = m->idx[pane][b];
+            m->idx[pane][b] = m->idx[pane][b - 1];
+            m->idx[pane][b - 1] = t;
         }
 }
 
@@ -98,9 +117,13 @@ void model_build(Model *m, const ItemList *list, wchar_t recent[][MAX_PATH], int
         return;
 
     if (m->mode == PANES_GROUPS) {
-        for (int g = 0; g < GROUP_COUNT; g++)
+        for (int g = 0; g < GROUP_COUNT; g++) {
+            if (g == GROUP_OTHER)
+                add_new(m, list, g);
             add_all_matches(m, list, g, g);
+        }
     } else {
+        add_new(m, list, TAB_NEW);
         for (int r = 0; r < recent_count; r++)
             for (int i = 0; i < list->count; i++)
                 if (lstrcmpiW(list->items[i].path, recent[r]) == 0 && model_match(list->items[i].name, m->query)) {
