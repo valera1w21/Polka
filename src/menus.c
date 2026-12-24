@@ -126,19 +126,19 @@ static void row_menu(int pos, POINT screen)
 {
     search_select(&app.search, pos);
     InvalidateRect(app.hwnd, NULL, FALSE);
-    const Row *row = search_selected(&app.search);
-    if (!row)
+    const Row *selected = search_selected(&app.search);
+    if (!selected)
         return;
+    Row row = *selected;                           /* копия: пока открыто меню, поиск может перестроиться */
     HMENU menu = CreatePopupMenu();
-    append_row_items(menu, row);
+    append_row_items(menu, &row);
     int cmd = run_menu(menu, screen);
-    row = search_selected(&app.search);            /* поиск мог перестроиться, пока было меню */
     if (cmd == ID_ROW_OPEN)
-        action_open_row(row);
-    else if (cmd == ID_ROW_LOCATE && row)
-        action_locate_path(row->path);
+        action_open_row(&row);
+    else if (cmd == ID_ROW_LOCATE)
+        action_locate_path(row.path);
     else if (cmd >= ID_ROW_PIN_FIRST && cmd < ID_ROW_PIN_FIRST + GROUP_COUNT)
-        action_pin_row(row, cmd - ID_ROW_PIN_FIRST);
+        action_pin_row(&row, cmd - ID_ROW_PIN_FIRST);
 }
 
 /* Правая кнопка внутри полки: по значку — меню значка, по найденному — его меню,
@@ -155,12 +155,14 @@ void menu_context(POINT client)
     }
     HMENU menu = CreatePopupMenu();
     const Item *item = NULL;
+    wchar_t path[MAX_PATH] = L"";                  /* о каком значке меню */
     if (h.kind == HIT_ITEM) {
         model_select(&app.view.model, h.pane, h.pos);
         InvalidateRect(app.hwnd, NULL, FALSE);
         item = shelf_selected_item();
     }
     if (item) {
+        StringCchCopyW(path, MAX_PATH, item->path);
         append_item_items(menu, item);
     } else {
         if (h.kind == HIT_PANE)
@@ -170,6 +172,6 @@ void menu_context(POINT client)
         append_main_items(menu);
     }
     int cmd = run_menu(menu, screen);
-    /* Значок мог смениться за время меню — берём заново по выбору. */
-    run_command(cmd, item ? shelf_selected_item() : NULL, shelf_current_group());
+    /* Пока меню было открыто, список могли заменить — ищем тот же значок заново, по пути. */
+    run_command(cmd, shelf_find_item(path), shelf_current_group());
 }

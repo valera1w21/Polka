@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP_PARTS='main|shelf|actions|menus|input|settings_page|app_update'
+APP_PARTS='main|shelf|shelf_data|actions|menus|input|settings_page|app_update'
 
 if command -v zig >/dev/null 2>&1; then Z=zig; else Z="${PYTHON:-python3} -m ziglang"; fi
 case "$(uname -s)" in

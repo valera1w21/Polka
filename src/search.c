@@ -33,7 +33,6 @@ static Row *push(Search *s, RowKind kind, Section sec)
     r->kind = kind;
     r->section = sec;
     r->icon = -1;
-    r->item = -1;
     return r;
 }
 
@@ -99,7 +98,6 @@ static void add_shelf(Search *s, const wchar_t *query, const ItemList *items)
                 StringCchCopyW(r->path, MAX_PATH, it->path);
             r->icon = it->icon;
             r->picture = it->picture;
-            r->item = i;
             r->folder = it->type == TYPE_FOLDER;
         }
 }
@@ -163,44 +161,6 @@ static void add_files(Search *s, const wchar_t *query, const FileResults *files,
     filesearch_explorer_uri(query, more->target, ARRAYSIZE(more->target));
 }
 
-/* Значок для настройки: окно «Параметры» для ms-settings:, иначе сама программа
-   из System32 (control.exe, mmc.exe для .msc, regedit.exe...). Запоминаем. */
-static int settings_icon(const wchar_t *target)
-{
-    static struct { wchar_t exe[MAX_PATH]; int icon; } cache[12];
-    static int used;
-    wchar_t sys[MAX_PATH], exe[MAX_PATH];
-    GetSystemDirectoryW(sys, MAX_PATH);
-    if (wcsncmp(target, L"ms-settings:", 12) == 0) {
-        GetWindowsDirectoryW(exe, MAX_PATH);
-        StringCchCatW(exe, MAX_PATH, L"\\ImmersiveControlPanel\\SystemSettings.exe");
-    } else if (wcsstr(target, L".msc")) {
-        StringCchPrintfW(exe, MAX_PATH, L"%s\\mmc.exe", sys);
-    } else if (wcsncmp(target, L"windowsdefender:", 16) == 0) {
-        StringCchPrintfW(exe, MAX_PATH, L"%s\\SecurityHealthSystray.exe", sys);
-    } else if (wcsstr(target, L".cpl") || !lstrcmpiW(target, L"control")) {
-        StringCchPrintfW(exe, MAX_PATH, L"%s\\control.exe", sys);
-    } else {
-        StringCchPrintfW(exe, MAX_PATH, L"%s\\%s.exe", sys, target);
-        if (GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) {   /* regedit.exe лежит в C:\Windows */
-            GetWindowsDirectoryW(exe, MAX_PATH);
-            StringCchCatW(exe, MAX_PATH, L"\\");
-            StringCchCatW(exe, MAX_PATH, target);
-            StringCchCatW(exe, MAX_PATH, L".exe");
-        }
-    }
-    for (int i = 0; i < used; i++)
-        if (!lstrcmpiW(cache[i].exe, exe))
-            return cache[i].icon;
-    SHFILEINFOW info = { 0 };
-    int icon = SHGetFileInfoW(exe, 0, &info, sizeof info, SHGFI_SYSICONINDEX) ? info.iIcon : -1;
-    if (used < (int)ARRAYSIZE(cache)) {
-        StringCchCopyW(cache[used].exe, MAX_PATH, exe);
-        cache[used++].icon = icon;
-    }
-    return icon;
-}
-
 static void add_settings(Search *s, const wchar_t *query)
 {
     int count, added = 0;
@@ -220,7 +180,7 @@ static void add_settings(Search *s, const wchar_t *query)
             StringCchCopyW(r->name, ARRAYSIZE(r->name), all[i].name);
             StringCchCopyW(r->detail, MAX_PATH, L"Настройка Windows");
             StringCchCopyW(r->target, ARRAYSIZE(r->target), all[i].target);
-            r->icon = settings_icon(all[i].target);
+            r->icon = winsettings_icon(i);
         }
 }
 

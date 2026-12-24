@@ -30,6 +30,7 @@
 #include "fswatch.h"
 #include "update_window.h"
 #include "ui.h"
+#include "picture.h"
 #include "version.h"
 
 #define WINDOW_CLASS L"Polka.Shelf"
@@ -40,6 +41,8 @@
 #define DESKTOP_RETRY_MS  2000    /* стола Проводника ещё нет — пробуем снова через 2 секунды */
 #define DESKTOP_TRIES       30    /* …но не дольше минуты */
 #define TRAY_CLICK_GAP_MS  400    /* см. on_tray */
+#define FRONT_TRIES          5    /* сколько раз (раз в 100 мс) пробуем вывести полку на передний план */
+#define PAINT_PREPARE_MS    12    /* сколько за одну перерисовку можно готовить новые картинки */
 
 static const int kDelayTicks[] = { 2, 3, 6 };   /* задержка угла по 100 мс: быстро, обычно, медленно */
 _Static_assert(sizeof kDelayTicks / sizeof kDelayTicks[0] == CORNER_DELAY_COUNT, "задержка для каждого варианта");
@@ -48,10 +51,19 @@ App app;
 
 #ifdef POLKA_TEST
 #include <stdio.h>
-void app_trace(const char *what)
+#include <stdarg.h>
+void app_trace(const char *format, ...)
 {
     FILE *f = fopen("polka-trace.txt", "a");
-    if (f) { fprintf(f, "%lu %s\n", GetTickCount(), what); fclose(f); }
+    va_list args;
+    if (!f)
+        return;
+    fprintf(f, "%lu ", GetTickCount());
+    va_start(args, format);
+    vfprintf(f, format, args);
+    va_end(args);
+    fputc('\n', f);
+    fclose(f);
 }
 #endif
 
@@ -137,13 +149,17 @@ static void on_corner_timer(void)
     if (!GetCursorPos(&pt))
         return;
     if (app.visible) {
-        /* Подстраховка: если окно так и не стало активным, прячем его,
-           когда мышь ушла с полки и пользователь работает в другом окне. */
+        /* Подстраховка на случай, когда Windows не пустила полку на передний план. */
         RECT wr;
         GetWindowRect(app.hwnd, &wr);
-        if (!app.busy && GetForegroundWindow() != app.hwnd && !PtInRect(&wr, pt)) {
+        if (app.busy || GetForegroundWindow() == app.hwnd)
+            return;
+        if (!PtInRect(&wr, pt)) {                       /* мышь ушла, работают в другом окне — прячем */
             app_trace("timer: not in front and mouse away");
             shelf_hide();
+        } else if (app.front_tries < FRONT_TRIES) {     /* мышь на полке — пробуем выйти вперёд ещё раз */
+            app.front_tries++;
+            shelf_bring_to_front();
         }
         return;
     }
@@ -168,6 +184,18 @@ static void paint_shelf(HDC dc, const RECT *rc, void *ctx)
     app.view.theme->paint(&app.view, dc, rc);
 }
 
+/* Перерисовка — в память и разом на экран, без мигания. На подготовку новых
+   картинок даётся немного времени (picture.h): что не успели — следующей
+   перерисовкой, а между ними окно успевает принять клавиши и мышь. */
+static void paint(HWND hwnd)
+{
+    picture_frame_begin(PAINT_PREPARE_MS);
+    ui_paint_buffered(hwnd, paint_shelf, NULL);
+    input_painted();
+    if (picture_frame_end())
+        InvalidateRect(hwnd, NULL, FALSE);
+}
+
 static void on_tray(UINT event)
 {
     if (event == WM_LBUTTONUP) {
@@ -190,7 +218,8 @@ static void on_timer(UINT_PTR id)
     case TIMER_DESKTOP: app_desktop_apply(); break;
     case TIMER_PULSE:   input_pulse_tick(); break;
     case TIMER_UPDATE:  app_update_on_timer(); break;
-    default:            shelf_on_timer(id); break;
+    case TIMER_STATUS:  shelf_status_expired(); break;
+    default:            data_on_timer(id); break;
     }
 }
 
@@ -218,6 +247,16 @@ static BOOL on_test_message(UINT msg, WPARAM wp)
     case WM_APP + 12:                     /* вид по номеру */
         shelf_set_theme((int)wp);
         return TRUE;
+    case WM_APP + 20:                     /* будто окно задумалось на wp миллисекунд */
+        Sleep((DWORD)wp);
+        return TRUE;
+    case WM_APP + 21:                     /* будто Windows не пустила полку вперёд: активным остаётся окно wp */
+        shelf_show();
+        app.front_tries = FRONT_TRIES;    /* и больше не пробуем */
+        app.busy = TRUE;                  /* чтобы полка не спряталась, пока активируем другое окно */
+        SetForegroundWindow((HWND)wp);
+        app.busy = FALSE;
+        return TRUE;
     default:
         return FALSE;
     }
@@ -242,7 +281,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 #endif
 
     switch (msg) {
-    case WM_PAINT:      ui_paint_buffered(hwnd, paint_shelf, NULL); return 0;   /* без мигания */
+    case WM_PAINT:      paint(hwnd); return 0;
     case WM_ERASEBKGND: return 1;
 
     case WM_ACTIVATE:
@@ -259,9 +298,12 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             InvalidateRect(hwnd, NULL, FALSE);
         }
         return 0;
-    case WM_LBUTTONUP:     input_click(lparam_point(lp), FALSE); return 0;
-    case WM_LBUTTONDBLCLK: input_click(lparam_point(lp), TRUE); return 0;
-    case WM_RBUTTONUP:     menu_context(lparam_point(lp)); return 0;
+    case WM_MOUSEACTIVATE: return input_mouse_activate();
+    case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN:   input_button_down(); return 0;
+    case WM_LBUTTONUP:     if (input_click_counts()) input_click(lparam_point(lp), FALSE); return 0;
+    case WM_LBUTTONDBLCLK: if (input_click_counts()) input_click(lparam_point(lp), TRUE); return 0;
+    case WM_RBUTTONUP:     if (input_click_counts()) menu_context(lparam_point(lp)); return 0;
     case WM_MOUSEWHEEL:    input_wheel(lparam_point(lp), GET_WHEEL_DELTA_WPARAM(wp)); return 0;
 
     case WM_KEYDOWN:       input_key(wp, lp); return 0;
@@ -280,8 +322,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_TIMER:                     on_timer(wp); return 0;
     case WM_APP_TRAY:                  on_tray(LOWORD(lp)); return 0;
     case WM_APP_SHOW:                  shelf_show(); return 0;
-    case WM_APP_FILES:                 shelf_files_found(wp, lp); return 0;
-    case WM_APP_FS:                    shelf_files_changed(); return 0;
+    case WM_APP_FILES:
+    case WM_APP_ITEMS:
+    case WM_APP_APPS:
+    case WM_APP_STATS:                 data_arrived(msg, wp, lp); return 0;
+    case WM_APP_FS:                    data_files_changed(); return 0;
     case WM_APP_UPDATE:                app_update_checked(wp, lp); return 0;
     case WM_APP_UPDATE_PROGRESS:       update_window_progress((int)wp); return 0;
     case WM_APP_UPDATE_DONE:           update_window_finished((BOOL)wp, (const wchar_t *)lp); return 0;
@@ -392,6 +437,21 @@ static void startup_notes(BOOL updated)
     }
 }
 
+/* Отдать сообщение окну. В сборке для проверок заодно следим, чтобы окно нигде
+   не задумывалось: любая обработка дольше 50 мс попадает в журнал. */
+static void dispatch(const MSG *msg)
+{
+#ifdef POLKA_TEST
+    DWORD started = GetTickCount();
+    DispatchMessageW(msg);
+    DWORD took = GetTickCount() - started;
+    if (took >= 50)
+        app_trace("SLOW: message 0x%04X took %lu ms", msg->message, took);
+#else
+    DispatchMessageW(msg);
+#endif
+}
+
 /* Одна Полка на пользователя. TRUE — запускаемся мы (mutex — наш); FALSE — Полка
    уже работает, её попросили открыться. После обновления старая копия ещё
    закрывается — её ждём до 10 секунд. */
@@ -425,6 +485,7 @@ static BOOL start_up(HINSTANCE inst, BOOL updated)
         return FALSE;
     }
     init_view();
+    data_start();                     /* значки и программы читаются в фоне — к первому открытию будут готовы */
 
     g_msg_taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
     app_hotkey_apply();
@@ -443,6 +504,7 @@ static BOOL start_up(HINSTANCE inst, BOOL updated)
 static void shut_down(void)
 {
     fswatch_stop();
+    data_stop();
     app.view.theme->close(&app.view);
     model_free(&app.view.model);
     items_free(&app.items);
@@ -471,7 +533,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         TranslateMessage(&msg);
-        DispatchMessageW(&msg);
+        dispatch(&msg);
     }
 
     shut_down();

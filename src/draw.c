@@ -80,13 +80,17 @@ void text_out(HDC dc, HFONT font, COLORREF color, const wchar_t *text, RECT *r, 
 static struct { int index, size; HBITMAP bmp; BOOL tried; } g_big[BIG_ICONS_MAX];
 static int g_big_next;
 
-static HBITMAP big_icon(const View *v, int index, int size)
+static HBITMAP big_icon(const View *v, int index, int size, BOOL *later)
 {
     if (!v->icons256 || index < 0)
         return NULL;
     for (int i = 0; i < BIG_ICONS_MAX; i++)
         if (g_big[i].tried && g_big[i].index == index && g_big[i].size == size)
             return g_big[i].bmp;
+    if (!picture_can_prepare()) {            /* на эту перерисовку время вышло — сделаем в следующую */
+        *later = TRUE;
+        return NULL;
+    }
     HICON icon = ImageList_GetIcon(v->icons256, index, ILD_TRANSPARENT);
     /* Внутри должно быть нарисовано хотя бы size точек — иначе это растянутая мелочь. */
     HBITMAP bmp = icon ? picture_from_icon(icon, size, size) : NULL;
@@ -105,13 +109,15 @@ static HBITMAP big_icon(const View *v, int index, int size)
 /* Системный значок: крупный и чёткий, если есть, иначе из списка нужного размера. */
 static void draw_system_icon(const View *v, HDC dc, int index, int x, int y, int size)
 {
-    HBITMAP big = size >= 32 ? big_icon(v, index, size) : NULL;
+    BOOL later = FALSE;
+    HBITMAP big = size >= 32 ? big_icon(v, index, size, &later) : NULL;
     if (big) {
         picture_draw(dc, big, x, y, size, size);
         return;
     }
-    HIMAGELIST list = size >= 48 ? v->icons48 : size >= 32 ? v->icons32 : v->icons16;
-    int native = size >= 48 ? 48 : size >= 32 ? 32 : 16;
+    /* Чёткого нет (или он ещё не готов — тогда берём 32 на 32: он точно уже в памяти). */
+    int native = size >= 48 && !later ? 48 : size >= 32 ? 32 : 16;
+    HIMAGELIST list = native == 48 ? v->icons48 : native == 32 ? v->icons32 : v->icons16;
     if (list && index >= 0)
         ImageList_Draw(list, index, dc, x + (size - native) / 2, y + (size - native) / 2, ILD_TRANSPARENT);
 }

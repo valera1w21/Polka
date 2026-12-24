@@ -152,14 +152,57 @@ done:
 
 /* Уменьшенные копии для рисования: (картинка, размер) → готовый DIB. */
 #define SCALED_MAX 512
-static struct { HBITMAP from; int size; HBITMAP bmp; } g_scaled[SCALED_MAX];
+static struct { HBITMAP from; int size; HBITMAP bmp; } g_scaled[SCALED_MAX];   /* bmp NULL при from != NULL — не вышло */
 static int g_scaled_next;
+
+/* ---------- Время на подготовку за одну перерисовку ---------- */
+
+static BOOL     g_frame;            /* идёт перерисовка с ограничением; иначе готовим сколько нужно */
+static LONGLONG g_frame_budget;     /* сколько можно готовить (в делениях счётчика) */
+static LONGLONG g_frame_deadline;   /* до какого показания счётчика; 0 — в этой перерисовке ещё не готовили */
+static BOOL     g_frame_postponed;
+
+void picture_frame_begin(DWORD budget_ms)
+{
+    LARGE_INTEGER per_second;
+    QueryPerformanceFrequency(&per_second);
+    g_frame = TRUE;
+    g_frame_budget = per_second.QuadPart * budget_ms / 1000;
+    g_frame_deadline = 0;
+    g_frame_postponed = FALSE;
+}
+
+BOOL picture_can_prepare(void)
+{
+    LARGE_INTEGER now;
+    if (!g_frame)
+        return TRUE;
+    QueryPerformanceCounter(&now);
+    if (!g_frame_deadline) {
+        /* Первую новую картинку готовим всегда, с неё и идёт отсчёт: так каждая
+           перерисовка хоть что-то доделывает, и повторы обязательно закончатся. */
+        g_frame_deadline = now.QuadPart + g_frame_budget;
+        return TRUE;
+    }
+    if (now.QuadPart < g_frame_deadline)
+        return TRUE;
+    g_frame_postponed = TRUE;
+    return FALSE;
+}
+
+BOOL picture_frame_end(void)
+{
+    g_frame = FALSE;
+    return g_frame_postponed;
+}
 
 static HBITMAP scaled(HBITMAP from, int size)
 {
     for (int i = 0; i < SCALED_MAX; i++)
-        if (g_scaled[i].from == from && g_scaled[i].size == size && g_scaled[i].bmp)
-            return g_scaled[i].bmp;
+        if (g_scaled[i].from == from && g_scaled[i].size == size)
+            return g_scaled[i].bmp;           /* и неудачу помним — второй раз не пробуем */
+    if (!picture_can_prepare())
+        return NULL;                         /* пока нарисуется быстрым способом, чёткая — в следующий раз */
 
     IWICImagingFactory *factory = NULL;
     IWICBitmap *source = NULL;
@@ -171,10 +214,8 @@ static HBITMAP scaled(HBITMAP from, int size)
         bmp = to_dib(factory, (IWICBitmapSource *)source, size);
     if (source) IWICBitmap_Release(source);
     if (factory) IWICImagingFactory_Release(factory);
-    if (!bmp)
-        return NULL;
 
-    /* Место по кругу: старая копия удаляется (её картинка могла смениться). */
+    /* Место по кругу: старая копия удаляется. */
     if (g_scaled[g_scaled_next].bmp)
         DeleteObject(g_scaled[g_scaled_next].bmp);
     g_scaled[g_scaled_next].from = from;
@@ -182,17 +223,6 @@ static HBITMAP scaled(HBITMAP from, int size)
     g_scaled[g_scaled_next].bmp = bmp;
     g_scaled_next = (g_scaled_next + 1) % SCALED_MAX;
     return bmp;
-}
-
-void picture_forget_scaled(void)
-{
-    for (int i = 0; i < SCALED_MAX; i++) {
-        if (g_scaled[i].bmp)
-            DeleteObject(g_scaled[i].bmp);
-        g_scaled[i].from = NULL;
-        g_scaled[i].bmp = NULL;
-    }
-    g_scaled_next = 0;
 }
 
 void picture_draw(HDC dc, HBITMAP bmp, int x, int y, int w, int h)

@@ -33,6 +33,10 @@ void model_set_mode(Model *m, PaneMode mode);
    Выбор по возможности остаётся на том же значке. */
 void model_build(Model *m, const ItemList *list, wchar_t recent[][MAX_PATH], int recent_count);
 
+/* Выбрать в текущей колонке значок с таким путём. FALSE — его там нет (выбор не меняется).
+   Нужно, когда список значков заменили целиком: номера сдвинулись, а путь тот же. */
+BOOL model_select_path(Model *m, const ItemList *list, const wchar_t *path);
+
 int  model_selected(const Model *m);                 /* номер в ItemList или -1 */
 int  model_item(const Model *m, int pane, int pos);  /* номер в ItemList или -1 */
 const wchar_t *model_pane_title(const Model *m, int pane);

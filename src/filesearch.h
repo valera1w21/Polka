@@ -16,7 +16,7 @@ typedef struct {
     wchar_t name[128];
     BOOL    folder;
     BOOL    own_place;      /* найден в Загрузках/своих папках, а не индексом */
-    int     icon;           /* значок заполняет получатель (в потоке окна) */
+    int     icon;           /* значок файла (fileicon.h) или -1 */
 } FoundFile;
 
 typedef struct {

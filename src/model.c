@@ -143,6 +143,16 @@ void model_build(Model *m, const ItemList *list, wchar_t recent[][MAX_PATH], int
                 m->pos = k;
 }
 
+BOOL model_select_path(Model *m, const ItemList *list, const wchar_t *path)
+{
+    for (int k = 0; path[0] && k < m->count[m->pane]; k++)
+        if (lstrcmpiW(list->items[m->idx[m->pane][k]].path, path) == 0) {
+            m->pos = k;
+            return TRUE;
+        }
+    return FALSE;
+}
+
 int model_item(const Model *m, int pane, int pos)
 {
     if (pane < 0 || pane >= m->pane_count || pos < 0 || pos >= m->count[pane])

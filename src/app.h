@@ -2,15 +2,22 @@
 
    Как устроено главное окно (каждая часть — одно дело):
      main.c          — запуск, окно, раздача сообщений и таймеров, угол экрана, значки стола;
-     shelf.c         — полка на экране: показать, спрятать, вид, поиск, «Компьютер», «Новое»;
+     shelf.c         — полка на экране: показать, спрятать, вид, колонки и строки поиска;
+     shelf_data.c    — откуда полка берёт то, что показывает: всё читается в фоне;
      actions.c       — что сделать со значком или найденным: открыть, перенести, убрать…;
      menus.c         — меню у часов и по правой кнопке;
      input.c         — клавиатура, мышь, вспышка после щелчка;
      settings_page.c — окно настроек: какие строки показать и что делает каждая;
      app_update.c    — проверка и установка обновлений.
    Части без общего состояния живут отдельно: prefs (настройки), tray (значок
-   у часов), after_game («после игры»), hotkey, glazok, search_dirs, pick
-   (окна выбора файла) и другие. */
+   у часов), after_game («после игры»), worker (фоновый работник), hotkey,
+   glazok, search_dirs, pick (окна выбора файла) и другие.
+
+   Главное правило: поток окна не читает диск и не ждёт систему. Всё такое
+   делают фоновые потоки, а окну присылают готовый результат (shelf_data.c).
+   Поэтому указатель на значок из списка (const Item *) живёт только до
+   следующего сообщения: список могут заменить. Нужно дольше (пока открыто
+   меню или вопрос) — запомни путь или сделай копию. */
 #pragma once
 #include <windows.h>
 #include "items.h"
@@ -36,18 +43,21 @@ enum {
     WM_APP_UPDATE_UI = WM_APP + 7,        /* что нажали в окне обновления */
     WM_APP_SETTINGS = WM_APP + 8,         /* что нажали в окне настроек */
     WM_APP_FS = WM_APP + 11,              /* на столе или в Загрузках что-то поменялось (fswatch.c) */
-};
+    WM_APP_ITEMS = WM_APP + 13,           /* из фона: значки перечитаны, lParam — ItemList* (теперь наш) */
+    WM_APP_APPS = WM_APP + 14,            /* из фона: список программ, lParam — AppList* */
+    WM_APP_STATS = WM_APP + 15,           /* из фона: загрузка компьютера, lParam — SysStat* */
+};                                        /* + 9, 10, 12, 20, 21 — проверки (POLKA_TEST, main.c) */
 
 /* Таймеры главного окна; в скобках — чей. */
 enum {
     TIMER_CORNER = 1,   /* угол экрана, раз в 100 мс (main.c) */
     TIMER_DESKTOP,      /* повтор: спрятать значки стола (main.c) */
     TIMER_STATUS,       /* погасить сообщение внизу полки (shelf.c) */
-    TIMER_FILES,        /* запустить поиск файлов, когда перестали печатать (shelf.c) */
+    TIMER_FILES,        /* запустить поиск файлов, когда перестали печатать (shelf_data.c) */
     TIMER_UPDATE,       /* пора проверить обновления (app_update.c) */
     TIMER_PULSE,        /* кадр вспышки после щелчка (input.c) */
-    TIMER_STATS,        /* обновить «Компьютер» (shelf.c) */
-    TIMER_FS,           /* изменения в папках улеглись — перечитать (shelf.c) */
+    TIMER_STATS,        /* пора замерить «Компьютер» (shelf_data.c) */
+    TIMER_FS,           /* изменения в папках улеглись — перечитать (shelf_data.c) */
 };
 
 typedef enum { AFTER_NONE, AFTER_OPEN_ITEM, AFTER_OPEN_ROW } After;   /* что сделать после вспышки */
@@ -56,16 +66,16 @@ typedef struct {
     HINSTANCE   inst;
     HWND        hwnd;
     View        view;                 /* что и как рисуем */
-    ItemList    items;                /* все значки полки */
+    ItemList    items;                /* все значки полки (последний список из фона) */
     int         theme_index;          /* номер вида (0 основной, 1 Классика, 2 DOS) */
     BOOL        visible;
     BOOL        busy;                 /* открыто наше меню или окно выбора — полку не прятать */
     DWORD       hidden_at;            /* когда полка спряталась (GetTickCount) */
+    int         front_tries;          /* сколько раз после показа пробовали выйти на передний план */
 
-    /* поиск (shelf.c) */
+    /* поиск (shelf.c, shelf_data.c) */
     Search      search;               /* результаты по разделам */
-    AppList     apps;                 /* программы из «Пуска», читаются при первом поиске */
-    BOOL        apps_loaded;
+    AppList     apps;                 /* программы из «Пуска» (последний список из фона) */
     FileResults *files;               /* последний ответ поиска файлов */
     LONG        files_gen;            /* номер запроса — устаревшие ответы выбрасываем */
     BOOL        files_pending;
@@ -83,7 +93,7 @@ typedef struct {
 
     /* вспышка после щелчка (input.c) */
     After       after;
-    int         after_item;           /* номер в app.items */
+    wchar_t     after_path[MAX_PATH]; /* путь значка (не номер: список могут заменить) */
     Row         after_row;            /* копия строки поиска (поиск может перестроиться) */
 
     /* окно настроек (settings_page.c) */
@@ -100,28 +110,40 @@ void app_tray_tip(void);             /* подсказка у часов: вер
 void app_apply_prefs(void);          /* раздать настройки частям: размер значков, угол, поиск, тишина… */
 
 #ifdef POLKA_TEST
-void app_trace(const char *what);    /* проверки: что происходило, в polka-trace.txt */
+void app_trace(const char *format, ...);   /* проверки: что происходило, в polka-trace.txt */
 #else
-#define app_trace(what) ((void)0)
+#define app_trace(...) ((void)0)
 #endif
 
 /* ---- shelf.c ---- */
 void shelf_show(void);
 void shelf_hide(void);
 void shelf_toggle(void);
+void shelf_bring_to_front(void);     /* на передний план, чтобы сразу можно было печатать */
 void shelf_rebuild(void);            /* колонки и поиск заново, перерисовать */
-void shelf_reload(void);             /* перечитать значки (стол, Steam, своё) и перестроить */
+void shelf_search_refresh(void);     /* только строки поиска заново (пришли файлы или программы) */
 void shelf_query_changed(void);      /* поменялась строка поиска */
+void shelf_replace_items(ItemList *fresh);   /* новый список значков вместо старого; выбор — на том же значке */
 void shelf_status(const wchar_t *text);   /* сообщение внизу, гаснет через 4 секунды */
+void shelf_status_expired(void);     /* TIMER_STATUS */
 void shelf_set_theme(int index);
 void shelf_reload_theme(void);       /* вид заново (например, сменились значки Классики) */
-void shelf_stats_restart(void);      /* включили или выключили «Компьютер» */
-void shelf_on_timer(UINT_PTR id);    /* TIMER_STATUS, TIMER_FILES, TIMER_STATS, TIMER_FS */
-void shelf_files_found(WPARAM gen, LPARAM results);
-void shelf_files_changed(void);
-void shelf_search_dirs_changed(void);
-const Item *shelf_selected_item(void);
+const Item *shelf_selected_item(void);               /* живёт до следующего сообщения */
+const Item *shelf_find_item(const wchar_t *path);    /* значок с таким путём в нынешнем списке или NULL */
 int  shelf_current_group(void);      /* в какую группу класть новое */
+
+/* ---- shelf_data.c ---- (всё читается в фоне; ответы приходят сообщениями) */
+void data_start(void);               /* запустить фоновых работников и первое чтение */
+void data_stop(void);
+void data_reload_items(void);        /* попросить перечитать значки; полка обновится, когда придёт ответ */
+void data_shelf_shown(void);         /* полку открыли: освежить значки и программы, начать замеры */
+void data_shelf_hidden(void);
+void data_query_changed(void);       /* набрали другое: найденные файлы устарели */
+void data_search_dirs_changed(void); /* поменяли свои папки для поиска */
+void data_stats_restart(void);       /* включили или выключили «Компьютер» */
+void data_files_changed(void);       /* на столе или в Загрузках что-то поменялось */
+void data_arrived(UINT msg, WPARAM number, LPARAM result);   /* WM_APP_ITEMS, _APPS, _STATS, _FILES */
+BOOL data_on_timer(UINT_PTR id);     /* TIMER_FILES, TIMER_STATS, TIMER_FS; FALSE — таймер не наш */
 
 /* ---- actions.c ---- */
 void action_open_item(const Item *item, const wchar_t *verb);   /* verb NULL — открыть, «properties» — свойства */
@@ -153,6 +175,10 @@ void input_key(WPARAM vk, LPARAM lp);
 void input_char(wchar_t ch);
 void input_fkey(int n);
 void input_click(POINT pt, BOOL dbl);
+void input_painted(void);            /* полку только что нарисовали: с этой картинкой сверяются клики */
+void input_button_down(void);        /* настоящее нажатие кнопки мыши (не то, которым активировали окно) */
+LRESULT input_mouse_activate(void);  /* WM_MOUSEACTIVATE: клик по неактивной полке только активирует её */
+BOOL input_click_counts(void);       /* FALSE — отпускание кнопки не считать кликом (см. input.c) */
 void input_wheel(POINT screen, int delta);
 void input_mouse_move(POINT pt);
 void input_pulse_tick(void);

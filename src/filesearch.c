@@ -7,6 +7,7 @@
 #include <strsafe.h>
 #include <stdlib.h>
 #include "filesearch.h"
+#include "fileicon.h"
 
 #define SEARCH_TIME_LIMIT_MS 6000
 #define WALK_TIME_LIMIT_MS   2500     /* свой обход папок — не дольше 2,5 секунды */
@@ -243,6 +244,10 @@ static DWORD WINAPI worker(void *param)
 done:
     if (items) IEnumShellItems_Release(items);
     if (folder) IShellItem_Release(folder);
+    /* Значки — тоже здесь, в фоне: за значком Windows лезет в сам файл,
+       а сорок файлов подряд в потоке окна — это заметная заминка. */
+    for (int i = 0; res && i < res->count; i++)
+        res->files[i].icon = fileicon_of(res->files[i].path);
     CoUninitialize();
     if (!res || !PostMessageW(job->hwnd, job->msg, (WPARAM)job->generation, (LPARAM)res))
         free(res);

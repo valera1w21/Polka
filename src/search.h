@@ -16,11 +16,10 @@ typedef struct {
     Section section;
     wchar_t name[160];
     wchar_t detail[MAX_PATH];        /* путь, пояснение; у заголовка — «ищу…» */
-    wchar_t target[MAX_PATH * 2];    /* что запустить */
+    wchar_t target[MAX_PATH * 2];    /* что запустить; у ROW_SHELF — путь значка (Item.path) */
     wchar_t path[MAX_PATH];          /* файл на диске (для «Показать в папке», «На полку»), иначе «» */
     int     icon;                    /* системный значок или -1 */
     HBITMAP picture;                 /* картинка игры (для значков с полки) */
-    int     item;                    /* номер в ItemList для ROW_SHELF, иначе -1 */
     BOOL    folder;
 } Row;
 

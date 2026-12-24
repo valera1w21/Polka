@@ -21,7 +21,8 @@ void action_open_item(const Item *item, const wchar_t *verb)
     wchar_t path[MAX_PATH];
     if (!item)
         return;
-    StringCchCopyW(path, MAX_PATH, item->path);   /* после shelf_hide список могут перечитать */
+    StringCchCopyW(path, MAX_PATH, item->path);   /* дальше item не трогаем: список могут заменить */
+    app_trace("open %ls", path);
     if (!verb)
         settings_recent_push(path);
     shelf_hide();
@@ -80,8 +81,7 @@ void action_open_row(const Row *row)
         return;
     switch (row->kind) {
     case ROW_SHELF:
-        if (row->item >= 0 && row->item < app.items.count)
-            action_open_item(&app.items.items[row->item], NULL);
+        action_open_item(shelf_find_item(row->target), NULL);   /* у строки с полки target — путь значка */
         return;
     case ROW_CALC:
         copy_text(row->target);
@@ -121,9 +121,12 @@ void action_move_item(const Item *item, int group)
     wchar_t msg[200];
     if (!item || group < 0 || group >= GROUP_COUNT)
         return;
-    items_set_group(item->path, group);
+    if (item->source == SRC_NEW)                    /* свежее из Загрузок в группах не живёт — кладём на полку */
+        items_pin(item->path, group);
+    else
+        items_set_group(item->path, group);
     StringCchPrintfW(msg, ARRAYSIZE(msg), L"«%s» теперь в группе «%s».", item->name, group_name(group));
-    shelf_reload();                                 /* item после этого — уже о другом */
+    data_reload_items();                            /* значок переедет, когда придёт перечитанный список */
     shelf_status(msg);
 }
 
@@ -134,8 +137,7 @@ void action_pin_row(const Row *row, int group)
     if (!row || group < 0 || group >= GROUP_COUNT)
         return;
     if (row->kind == ROW_SHELF) {
-        if (row->item >= 0 && row->item < app.items.count)
-            action_move_item(&app.items.items[row->item], group);
+        action_move_item(shelf_find_item(row->target), group);
         return;
     }
     if (!row->path[0]) {
@@ -144,36 +146,36 @@ void action_pin_row(const Row *row, int group)
     }
     StringCchPrintfW(msg, ARRAYSIZE(msg), L"«%s» теперь на полке, в группе «%s».", row->name, group_name(group));
     items_pin(row->path, group);
-    shelf_reload();
+    data_reload_items();
     shelf_status(msg);
 }
 
-void action_remove_item(const Item *item)
+void action_remove_item(const Item *selected)
 {
-    wchar_t msg[260], name[128];
-    if (!item)
+    wchar_t msg[260];
+    if (!selected)
         return;
-    StringCchCopyW(name, ARRAYSIZE(name), item->name);
-    BOOL pinned = item->source == SRC_PIN;
+    Item item = *selected;                          /* копия: пока спрашиваем, список могут заменить */
+    BOOL pinned = item.source == SRC_PIN;
     if (pinned) {
-        StringCchPrintfW(msg, ARRAYSIZE(msg), L"Убрать «%s» с полки?\nСам файл или папка останутся на месте.", name);
+        StringCchPrintfW(msg, ARRAYSIZE(msg), L"Убрать «%s» с полки?\nСам файл или папка останутся на месте.", item.name);
         app.busy = TRUE;
         int answer = MessageBoxW(app.hwnd, msg, APP_NAME, MB_YESNO | MB_ICONQUESTION);
         app.busy = FALSE;
         if (answer != IDYES)
             return;
     }
-    items_remove(item);
-    shelf_reload();
+    items_remove(&item);
+    data_reload_items();
     StringCchPrintfW(msg, ARRAYSIZE(msg), pinned ? L"«%s» убрано с полки."
-                     : L"«%s» убрано с полки (файл на месте). Вернуть: F9 → «Вернуть значки».", name);
+                     : L"«%s» убрано с полки (файл на месте). Вернуть: F9 → «Вернуть значки».", item.name);
     shelf_status(msg);
 }
 
 void action_unhide_all(void)
 {
     items_unhide_all();
-    shelf_reload();                                 /* сразу, даже если полка закрыта */
+    data_reload_items();                                 /* сразу, даже если полка закрыта */
 }
 
 void action_add_to_shelf(BOOL folder, int group)
@@ -234,7 +236,7 @@ void action_add_search_dir(void)
     if (!picked)
         return;
     search_dirs_add(path);
-    shelf_search_dirs_changed();
+    data_search_dirs_changed();
     StringCchPrintfW(msg, ARRAYSIZE(msg), L"Теперь ищу и в %s", path);
     shelf_status(msg);
 }
@@ -246,7 +248,7 @@ void action_remove_search_dir(int index)
         return;
     StringCchPrintfW(msg, ARRAYSIZE(msg), L"Больше не ищу в %s", app.search_dirs.path[index]);
     search_dirs_remove(app.search_dirs.path[index]);
-    shelf_search_dirs_changed();
+    data_search_dirs_changed();
     shelf_status(msg);
 }
 

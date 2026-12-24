@@ -5,6 +5,7 @@
    анимации («Специальные возможности → Эффекты анимации»), вспышки нет
    и всё запускается сразу. */
 #include <windows.h>
+#include <strsafe.h>
 #include "app.h"
 #include "groups.h"
 #include "model.h"
@@ -26,8 +27,8 @@ static void run_after(void)
 {
     After what = app.after;
     app.after = AFTER_NONE;
-    if (what == AFTER_OPEN_ITEM && app.after_item >= 0 && app.after_item < app.items.count)
-        action_open_item(&app.items.items[app.after_item], NULL);
+    if (what == AFTER_OPEN_ITEM)
+        action_open_item(shelf_find_item(app.after_path), NULL);   /* значка уже нет — ничего не запустится */
     else if (what == AFTER_OPEN_ROW)
         action_open_row(&app.after_row);
 }
@@ -71,7 +72,7 @@ static void launch_selected(void)
     if (!item)
         return;
     app.after = AFTER_OPEN_ITEM;
-    app.after_item = (int)(item - app.items.items);
+    StringCchCopyW(app.after_path, MAX_PATH, item->path);
     pulse_start(HIT_ITEM, app.view.model.pane, app.view.model.pos);
 }
 
@@ -216,7 +217,103 @@ void input_char(wchar_t ch)
         shelf_query_changed();
 }
 
-/* ---------- Мышь ---------- */
+/* ---------- Мышь ----------
+
+   Два случая, когда отпускание кнопки — не клик (иначе запускается не то):
+
+   1. Картинка под мышью устарела. Клик попал в очередь раньше, чем полка успела
+      перерисоваться: человек щёлкнул по тому, что видел, а под мышью уже другое
+      (набрали букву — вместо значков появились строки поиска; пришёл новый
+      список — значки сдвинулись). Так случайно запускалась не та игра.
+   2. Полка была на экране, но не активна (Windows не пустила её вперёд), и по
+      ней щёлкнули, чтобы начать печатать. Такой клик только активирует окно. */
+
+#define CLICK_TIME_SANE_MS 10000   /* клик «из будущего» или старше 10 секунд — время нажатия врёт */
+
+static DWORD g_painted_layout;   /* что где было, когда полку рисовали в последний раз */
+static DWORD g_painted_since;    /* с какого момента на экране именно эта раскладка (GetTickCount) */
+static BOOL  g_activating;       /* нажатие активировало окно — отпускание кликом не считается */
+
+static DWORD mix(DWORD hash, DWORD value) { return (hash ^ value) * 16777619u; }   /* FNV-1a */
+
+static DWORD mix_text(DWORD hash, const wchar_t *text)
+{
+    while (*text)
+        hash = mix(hash, *text++);
+    return mix(hash, 0);
+}
+
+/* «Отпечаток» раскладки: что и где нарисовано — вид, вкладка, прокрутка, набранное,
+   сами значки и строки поиска. Выбор, подсветка под мышью и цифры «Компьютера»
+   сюда не входят: от них ничего не сдвигается. */
+static DWORD layout_stamp(void)
+{
+    const Model *m = &app.view.model;
+    DWORD h = 2166136261u;
+    h = mix(h, (DWORD)app.theme_index);
+    h = mix(h, (DWORD)app.view.scale);
+    h = mix(h, (DWORD)app.view.icon_size);
+    h = mix(h, (DWORD)m->pane);
+    h = mix_text(h, m->query);
+    if (app.view.search) {                        /* на экране строки поиска */
+        h = mix(h, (DWORD)app.search.scroll);
+        for (int i = 0; i < app.search.count; i++) {
+            h = mix(h, (DWORD)app.search.rows[i].kind);
+            h = mix_text(h, app.search.rows[i].target);
+        }
+        return h;
+    }
+    for (int pane = 0; pane < m->pane_count; pane++) {   /* в Классике и DOS видны все колонки сразу */
+        h = mix(h, (DWORD)m->scroll[pane]);
+        for (int k = 0; k < m->count[pane]; k++) {
+            int i = model_item(m, pane, k);
+            h = mix_text(h, i >= 0 && i < app.items.count ? app.items.items[i].path : L"");
+        }
+    }
+    return h;
+}
+
+void input_painted(void)
+{
+    DWORD layout = layout_stamp();
+    if (layout != g_painted_layout) {
+        g_painted_layout = layout;
+        g_painted_since = GetTickCount();
+    }
+}
+
+LRESULT input_mouse_activate(void)
+{
+    g_activating = TRUE;
+    app_trace("click only activates the shelf");
+    return MA_ACTIVATEANDEAT;
+}
+
+void input_button_down(void)
+{
+    g_activating = FALSE;    /* сюда приходят только настоящие нажатия: «съеденное» не приходит */
+}
+
+BOOL input_click_counts(void)
+{
+    BOOL activating = g_activating;
+    g_activating = FALSE;
+    if (activating)
+        return FALSE;
+    /* Клик считается, если на экране та же раскладка, что сейчас в памяти, и щёлкнули
+       уже по ней, а не по той, что была до неё. GetMessageTime — когда нажали на самом
+       деле; если это время на правду не похоже (бывает у программ, которые нажимают
+       мышь за человека), по нему не судим. */
+    DWORD now = GetTickCount(), clicked = (DWORD)GetMessageTime();
+    BOOL on_screen = layout_stamp() == g_painted_layout;
+    BOOL seen = now - clicked > CLICK_TIME_SANE_MS || (LONG)(clicked - g_painted_since) >= 0;
+    if (!on_screen || !seen) {
+        app_trace("click ignored: the picture under it was out of date (%s)", on_screen ? "clicked before it changed" : "not repainted yet");
+        InvalidateRect(app.hwnd, NULL, FALSE);   /* на всякий случай: следующая перерисовка всё выровняет */
+        return FALSE;
+    }
+    return TRUE;
+}
 
 void input_click(POINT pt, BOOL dbl)
 {

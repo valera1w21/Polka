@@ -17,6 +17,9 @@ typedef struct {
     int       count, cap;
 } AppList;
 
-/* Перечитать список. Нужен CoInitialize в этом потоке. Занимает доли секунды. */
+/* Перечитать список. На настоящей Windows это сотни программ и значок для каждой —
+   может занять секунду и больше, поэтому Полка зовёт это из фонового потока,
+   а не из потока окна. Нужен CoInitialize в этом потоке. */
 void apps_load(AppList *list);
 void apps_free(AppList *list);
+BOOL apps_same(const AppList *a, const AppList *b);   /* ничего не поменялось? */

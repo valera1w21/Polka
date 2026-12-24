@@ -15,7 +15,6 @@ BOOL steam_vdf_value(const char *text, const char *key, char *out, size_t cap);
 BOOL steam_is_tool(const char *name, unsigned appid);
 
 /* Какие картинки игр брать: FALSE — самые чёткие (обложка вместо мелкого значка),
-   TRUE — всегда значок Steam, даже маленький. После смены — steam_forget_pictures()
-   и заново items_scan(), чтобы картинки перечитались. */
+   TRUE — всегда значок Steam, даже маленький. Подействует при следующем
+   перечитывании (items_scan). */
 void steam_set_prefer_icon(BOOL prefer_icon);
-void steam_forget_pictures(void);

@@ -150,6 +150,18 @@ void apps_load(AppList *list)
     load_start_menu(list, &FOLDERID_CommonPrograms);
 }
 
+BOOL apps_same(const AppList *a, const AppList *b)
+{
+    if (a->count != b->count)
+        return FALSE;
+    for (int i = 0; i < a->count; i++) {
+        const AppEntry *x = &a->apps[i], *y = &b->apps[i];
+        if (x->icon != y->icon || wcscmp(x->name, y->name) || wcscmp(x->launch, y->launch) || wcscmp(x->path, y->path))
+            return FALSE;
+    }
+    return TRUE;
+}
+
 void apps_free(AppList *list)
 {
     free(list->apps);

@@ -1,3 +1,6 @@
+#include <windows.h>
+#include <shellapi.h>
+#include <strsafe.h>
 #include "winsettings.h"
 
 /* ms-settings: — страницы «Параметров» Windows 10/11, остальное — классика
@@ -59,8 +62,69 @@ static const WinSetting kSettings[] = {
     { L"Редактор реестра",             L"реестр regedit registry",                                 L"regedit" },
 };
 
+#define SETTINGS_COUNT ((int)(sizeof kSettings / sizeof kSettings[0]))
+
 const WinSetting *winsettings_all(int *count)
 {
-    *count = (int)(sizeof kSettings / sizeof kSettings[0]);
+    *count = SETTINGS_COUNT;
     return kSettings;
+}
+
+/* ---------- Значки ---------- */
+
+static int g_icon[sizeof kSettings / sizeof kSettings[0]];
+static volatile LONG g_icons_ready;   /* 1 — g_icon заполнен и больше не меняется */
+
+/* Чей значок показать: файл программы, которая откроет эту настройку. */
+static void program_for(const wchar_t *target, wchar_t *exe)
+{
+    wchar_t sys[MAX_PATH], win[MAX_PATH];
+    GetSystemDirectoryW(sys, MAX_PATH);
+    GetWindowsDirectoryW(win, MAX_PATH);
+    if (wcsncmp(target, L"ms-settings:", 12) == 0)
+        StringCchPrintfW(exe, MAX_PATH, L"%s\\ImmersiveControlPanel\\SystemSettings.exe", win);
+    else if (wcsstr(target, L".msc"))
+        StringCchPrintfW(exe, MAX_PATH, L"%s\\mmc.exe", sys);
+    else if (wcsncmp(target, L"windowsdefender:", 16) == 0)
+        StringCchPrintfW(exe, MAX_PATH, L"%s\\SecurityHealthSystray.exe", sys);
+    else if (wcsstr(target, L".cpl") || !lstrcmpiW(target, L"control"))
+        StringCchPrintfW(exe, MAX_PATH, L"%s\\control.exe", sys);
+    else {
+        StringCchPrintfW(exe, MAX_PATH, L"%s\\%s.exe", sys, target);
+        if (GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES)    /* regedit.exe лежит в самой папке Windows */
+            StringCchPrintfW(exe, MAX_PATH, L"%s\\%s.exe", win, target);
+    }
+}
+
+void winsettings_load_icons(void)
+{
+    static struct { wchar_t exe[MAX_PATH]; int icon; } seen[16];   /* программ мало: у многих настроек она одна */
+    int seen_count = 0;
+    if (g_icons_ready)
+        return;
+    for (int i = 0; i < SETTINGS_COUNT; i++) {
+        wchar_t exe[MAX_PATH];
+        int k = 0;
+        program_for(kSettings[i].target, exe);
+        while (k < seen_count && lstrcmpiW(seen[k].exe, exe))
+            k++;
+        if (k == seen_count) {                       /* эту программу ещё не спрашивали */
+            SHFILEINFOW info = { 0 };
+            int icon = SHGetFileInfoW(exe, 0, &info, sizeof info, SHGFI_SYSICONINDEX) ? info.iIcon : -1;
+            if (seen_count == (int)(sizeof seen / sizeof seen[0])) {
+                g_icon[i] = icon;                    /* не влезла в памятку — просто берём значок */
+                continue;
+            }
+            StringCchCopyW(seen[k].exe, MAX_PATH, exe);
+            seen[k].icon = icon;
+            seen_count++;
+        }
+        g_icon[i] = seen[k].icon;
+    }
+    InterlockedExchange(&g_icons_ready, 1);
+}
+
+int winsettings_icon(int index)
+{
+    return g_icons_ready && index >= 0 && index < SETTINGS_COUNT ? g_icon[index] : -1;
 }

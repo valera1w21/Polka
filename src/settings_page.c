@@ -175,7 +175,7 @@ static void reset_groups(void)
                     MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
         return;
     settings_sub_clear(SUB_GROUPS);
-    shelf_reload();
+    data_reload_items();
 }
 
 /* Строки, которым больше ничего не нужно: поменять настройку и раздать её частям. */
@@ -213,8 +213,7 @@ static void special_row(SettingId id, int step)
     case SID_GAME_PICTURES:
         pref_step(PREF_GAME_PICTURES, step);
         app_apply_prefs();
-        steam_forget_pictures();                /* картинки перечитаются уже по-новому */
-        shelf_reload();
+        data_reload_items();                         /* картинки перечитаются уже по-новому */
         break;
     case SID_CLASSIC_ICONS: {
         wchar_t file[MAX_PATH];
@@ -226,7 +225,7 @@ static void special_row(SettingId id, int step)
     }
     case SID_SHOW_STATS:
         pref_toggle(PREF_SHOW_STATS);
-        shelf_stats_restart();
+        data_stats_restart();
         break;
     case SID_GLAZOK:
         app.busy = TRUE;

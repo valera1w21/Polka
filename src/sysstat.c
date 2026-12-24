@@ -5,20 +5,22 @@
 #include "sysstat.h"
 #include "sysdll.h"
 
+#define FRESH_START_MS 5000   /* с прошлого замера прошло больше — счёт начинается заново */
+
 /* ---------- Процессор: доля времени «не простоя» между двумя замерами ---------- */
 
 static ULONGLONG ft(FILETIME f) { return ((ULONGLONG)f.dwHighDateTime << 32) | f.dwLowDateTime; }
 
-static ULONGLONG last_idle, last_total;   /* прошлый замер; 0 — замера ещё не было */
+static ULONGLONG last_idle, last_total;   /* прошлый замер */
 
-static int cpu_percent(void)
+static int cpu_percent(BOOL fresh_start)
 {
     FILETIME idle, kernel, user;
     if (!GetSystemTimes(&idle, &kernel, &user))
         return -1;
     ULONGLONG i = ft(idle), total = ft(kernel) + ft(user);   /* в kernel уже входит простой */
     int result = -1;                                         /* первый замер — ещё не с чем сравнить */
-    if (last_total && total > last_total) {
+    if (!fresh_start && total > last_total) {
         ULONGLONG busy = (total - last_total) - (i - last_idle);
         result = (int)(busy * 100 / (total - last_total));
         if (result > 100) result = 100;
@@ -65,14 +67,15 @@ static BOOL gpu_open(void)
         g_gpu_broken = TRUE;                 /* нет таких счётчиков (старая Windows, Wine) */
         return FALSE;
     }
-    p_PdhCollectQueryData(g_query);          /* первый замер — точка отсчёта */
     return TRUE;
 }
 
-static int gpu_percent(void)
+static int gpu_percent(BOOL fresh_start)
 {
     if (!gpu_open() || p_PdhCollectQueryData(g_query) != ERROR_SUCCESS)
         return -1;
+    if (fresh_start)
+        return -1;                           /* это точка отсчёта — цифра будет со следующего замера */
     DWORD size = 0, count = 0;
     if (p_PdhGetFormattedCounterArrayW(g_counter, PDH_FMT_DOUBLE, &size, &count, NULL) != (PDH_STATUS)PDH_MORE_DATA || !size)
         return 0;
@@ -88,8 +91,16 @@ static int gpu_percent(void)
 
 void sysstat_update(SysStat *s)
 {
+    /* Процессор и видеокарта считаются между двумя замерами. Если прошлый был
+       давно (полку закрывали), начинаем счёт заново — иначе вышло бы «в среднем
+       за всё время, пока полка была закрыта». */
+    static DWORD last_at;
+    DWORD now = GetTickCount();
+    BOOL fresh_start = !last_at || now - last_at > FRESH_START_MS;
+    last_at = now ? now : 1;
+
     MEMORYSTATUSEX mem = { .dwLength = sizeof mem };
-    s->cpu = cpu_percent();
+    s->cpu = cpu_percent(fresh_start);
     if (GlobalMemoryStatusEx(&mem)) {
         s->ram = (int)mem.dwMemoryLoad;
         s->ram_total_gb = (double)mem.ullTotalPhys / (1024.0 * 1024 * 1024);
@@ -97,13 +108,12 @@ void sysstat_update(SysStat *s)
     } else {
         s->ram = -1;
     }
-    s->gpu = gpu_percent();
+    s->gpu = gpu_percent(fresh_start);
 }
 
-void sysstat_stop(void)
+void sysstat_close(void)
 {
     if (g_query && p_PdhCloseQuery)
         p_PdhCloseQuery(g_query);
     g_query = NULL;
-    last_idle = last_total = 0;   /* следующий показ начнёт счёт заново, а не со «среднего за всё время» */
 }

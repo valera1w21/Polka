@@ -12,6 +12,7 @@
 #include "settings.h"
 #include "steam.h"
 #include "text.h"
+#include "fileicon.h"
 
 #define MAX_ITEMS 2000
 
@@ -132,13 +133,6 @@ Item *items_push(ItemList *list)
 }
 
 /* Общая часть для файлов со стола и своих: подпись, значок, тип, группа. */
-int items_type_icon(const wchar_t *path, DWORD attrs)
-{
-    SHFILEINFOW info = { 0 };
-    return SHGetFileInfoW(path, attrs, &info, sizeof info, SHGFI_USEFILEATTRIBUTES | SHGFI_SYSICONINDEX)
-               ? info.iIcon : -1;
-}
-
 static void add_path(ItemList *list, const wchar_t *path, ItemSource source, int pin_group)
 {
     SHFILEINFOW info;
@@ -211,12 +205,12 @@ static void scan_folder(ItemList *list, REFKNOWNFOLDERID id)
     CoTaskMemFree(dir);
 }
 
-static BOOL listed(const ItemList *list, const wchar_t *path)
+const Item *items_find(const ItemList *list, const wchar_t *path)
 {
     for (int i = 0; i < list->count; i++)
         if (lstrcmpiW(list->items[i].path, path) == 0)
-            return TRUE;
-    return FALSE;
+            return &list->items[i];
+    return NULL;
 }
 
 /* ---------- «Новое»: свежее из Загрузок ---------- */
@@ -267,7 +261,7 @@ static BOOL add_download(ItemList *list, const Fresh *f)
     StringCchCopyW(item->path, MAX_PATH, f->path);
     StringCchCopyW(item->name, ARRAYSIZE(item->name), file);
     text_strip_bidi(item->name);
-    item->icon = items_type_icon(file, f->attrs);
+    item->icon = fileicon_by_type(file, f->attrs);
     item->type = type_of(file, f->attrs, L"", &item->shortcut);   /* пустая цель — в ярлык не смотрим */
     item->source = SRC_NEW;
     item->group = GROUP_OTHER;                   /* в Классике и DOS — сверху «Остального» */
@@ -323,7 +317,7 @@ static void scan_downloads(ItemList *list)
     if (count > 1)
         qsort(fresh, (size_t)count, sizeof *fresh, newer_first);
     for (int i = 0, added = 0; i < count && added < NEW_MAX; i++) {
-        if (listed(list, fresh[i].path))           /* уже на полке (закреплён) — второй раз не нужен */
+        if (items_find(list, fresh[i].path))           /* уже на полке (закреплён) — второй раз не нужен */
             continue;
         if (add_download(list, &fresh[i]))
             added++;
@@ -334,7 +328,7 @@ static void scan_downloads(ItemList *list)
 static void add_pin(const wchar_t *path, DWORD group, void *ctx)
 {
     ItemList *list = ctx;
-    if (!listed(list, path))             /* уже лежит на рабочем столе — второй раз не нужен */
+    if (!items_find(list, path))             /* уже лежит на рабочем столе — второй раз не нужен */
         add_path(list, path, SRC_PIN, (int)group);
 }
 
@@ -397,6 +391,24 @@ void items_scan(ItemList *list)
     drop_steam_duplicates(list);
     if (list->count > 1)
         qsort(list->items, (size_t)list->count, sizeof list->items[0], compare_items);
+}
+
+static BOOL same_item(const Item *a, const Item *b)
+{
+    return a->icon == b->icon && a->picture == b->picture && a->group == b->group &&
+           a->source == b->source && a->type == b->type && a->shortcut == b->shortcut &&
+           a->own_icon == b->own_icon && a->steam_id == b->steam_id && a->time == b->time &&
+           !wcscmp(a->path, b->path) && !wcscmp(a->name, b->name) && !wcscmp(a->kind, b->kind);
+}
+
+BOOL items_same(const ItemList *a, const ItemList *b)
+{
+    if (a->count != b->count)
+        return FALSE;
+    for (int i = 0; i < a->count; i++)
+        if (!same_item(&a->items[i], &b->items[i]))
+            return FALSE;
+    return TRUE;
 }
 
 void items_free(ItemList *list)

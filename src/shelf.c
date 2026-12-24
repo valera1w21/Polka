@@ -1,7 +1,10 @@
-/* Полка на экране: показать и спрятать, вид, перестроение колонок и поиска,
-   сообщение внизу, плашка «Компьютер» и свежие файлы («Новое»). */
+/* Полка на экране: показать и спрятать, вид, колонки и строки поиска,
+   сообщение внизу, что выбрано.
+
+   Откуда берётся то, что она показывает (значки, программы, найденные файлы,
+   загрузка компьютера), — в shelf_data.c: всё это читается в фоне. Здесь ничего
+   не читает диск, поэтому полка открывается и печатает без задержек. */
 #include <windows.h>
-#include <shellapi.h>
 #include <strsafe.h>
 #include "app.h"
 #include "model.h"
@@ -11,11 +14,7 @@
 #include "update_window.h"
 #include "sysdll.h"
 
-#define STATUS_MS      4000   /* сообщение внизу полки гаснет через 4 секунды */
-#define TYPING_PAUSE_MS 250   /* поиск файлов — когда перестали печатать на четверть секунды */
-#define SEARCH_BUSY_MS  150   /* прошлый поиск файлов ещё идёт — повторить чуть позже */
-#define STATS_EVERY_MS 1000   /* «Компьютер» — раз в секунду, и только пока полка открыта */
-#define FS_SETTLE_MS    500   /* файл качается — изменения сыплются пачкой; ждём, пока уляжется */
+#define STATUS_MS 4000   /* сообщение внизу полки гаснет через 4 секунды */
 
 static const Theme *const kThemes[] = { &THEME_MAIN, &THEME_CLASSIC, &THEME_DOS };
 _Static_assert(sizeof kThemes / sizeof kThemes[0] == THEME_COUNT, "THEME_COUNT в prefs.h — столько же видов");
@@ -30,13 +29,15 @@ static void search_refresh(void)
         app.view.search = NULL;
         return;
     }
-    if (!app.apps_loaded) {                   /* список программ читаем один раз за открытие полки */
-        apps_load(&app.apps);
-        app.apps_loaded = TRUE;
-    }
     search_build(&app.search, q, &app.items, &app.apps, app.files, app.files_pending);
     app.view.search = &app.search;
     search_ensure_visible(&app.search, app.view.theme->result_rows(&app.view));
+}
+
+void shelf_search_refresh(void)
+{
+    search_refresh();
+    InvalidateRect(app.hwnd, NULL, FALSE);
 }
 
 void shelf_rebuild(void)
@@ -45,78 +46,35 @@ void shelf_rebuild(void)
     int n = settings_recent_get(recent, RECENT_MAX);
     model_build(&app.view.model, &app.items, recent, n);
     model_ensure_visible(&app.view.model, app.view.theme->per_row(&app.view), app.view.theme->rows(&app.view));
-    search_refresh();
-    InvalidateRect(app.hwnd, NULL, FALSE);
+    shelf_search_refresh();
 }
 
-void shelf_reload(void)
-{
-    items_scan(&app.items);
-    shelf_rebuild();
-}
-
-/* Изменилась строка поиска: старые найденные файлы выбрасываем, а новый поиск
-   файлов запускаем, когда перестанут печатать, — пока печатают, не дёргаем. */
 void shelf_query_changed(void)
 {
-    free(app.files);
-    app.files = NULL;
-    app.files_gen++;
-    app.files_pending = app.view.model.query[0] != 0;
+    data_query_changed();                     /* найденные файлы устарели — поиск файлов начнётся заново */
     app.search.scroll = 0;
     app.search.sel = -1;
-    KillTimer(app.hwnd, TIMER_FILES);
-    if (app.files_pending)
-        SetTimer(app.hwnd, TIMER_FILES, TYPING_PAUSE_MS, NULL);
     shelf_rebuild();
 }
 
-void shelf_search_dirs_changed(void)
+void shelf_replace_items(ItemList *fresh)
 {
-    search_dirs_load(&app.search_dirs);
-    if (app.view.model.query[0])
-        shelf_query_changed();
-}
+    Model *m = &app.view.model;
+    int pane = m->pane, pos = m->pos;         /* где стоял выбор */
+    wchar_t keep[MAX_PATH] = L"";             /* и на каком значке */
+    const Item *selected = shelf_selected_item();
+    if (selected)
+        StringCchCopyW(keep, MAX_PATH, selected->path);
 
-static void start_file_search(void)
-{
-    KillTimer(app.hwnd, TIMER_FILES);
-    if (!app.files_pending || !app.view.model.query[0])
-        return;
-    if (!filesearch_start(app.hwnd, WM_APP_FILES, app.view.model.query, app.files_gen,
-                          (const wchar_t (*)[MAX_PATH])app.search_dirs.path, app.search_dirs.count))
-        SetTimer(app.hwnd, TIMER_FILES, SEARCH_BUSY_MS, NULL);
-}
-
-/* Значок найденного файла. У ярлыков (.lnk, .url) — общий значок по типу:
-   свой значок ярлык может брать с чужого сервера в сети, а туда ходить незачем. */
-static int found_file_icon(const FoundFile *f)
-{
-    const wchar_t *dot = wcsrchr(f->path, L'.');
-    BOOL shortcut = dot && (!lstrcmpiW(dot, L".lnk") || !lstrcmpiW(dot, L".url"));
-    if (shortcut)
-        return items_type_icon(f->path, FILE_ATTRIBUTE_NORMAL);
-    SHFILEINFOW info = { 0 };
-    return SHGetFileInfoW(f->path, 0, &info, sizeof info, SHGFI_SYSICONINDEX) ? info.iIcon : -1;
-}
-
-void shelf_files_found(WPARAM gen, LPARAM results)
-{
-    FileResults *res = (FileResults *)results;
-    if ((LONG)gen != app.files_gen || !app.view.model.query[0]) {
-        free(res);                            /* ответ на старый запрос */
-        return;
-    }
-    for (int i = 0; i < res->count; i++)
-        res->files[i].icon = found_file_icon(&res->files[i]);
-    free(app.files);
-    app.files = res;
-    app.files_pending = FALSE;
-    /* Пока искали, курсор стоял на «Искать везде» — теперь пусть встанет на первый найденный. */
-    const Row *cur = search_selected(&app.search);
-    if (cur && cur->kind == ROW_MORE)
-        app.search.sel = -1;
-    search_refresh();
+    items_free(&app.items);
+    app.items = *fresh;
+    free(fresh);
+    app.view.hover = -1;                      /* номер под мышью был из старого списка */
+    shelf_rebuild();
+    /* Выбор — на том же значке; если его больше нет (убрали) — на том же месте. */
+    if (!model_select_path(m, &app.items, keep))
+        model_select(m, pane, pos);
+    model_ensure_visible(m, app.view.theme->per_row(&app.view), app.view.theme->rows(&app.view));
     InvalidateRect(app.hwnd, NULL, FALSE);
 }
 
@@ -129,7 +87,7 @@ void shelf_status(const wchar_t *text)
     InvalidateRect(app.hwnd, NULL, FALSE);
 }
 
-static void status_expired(void)
+void shelf_status_expired(void)
 {
     KillTimer(app.hwnd, TIMER_STATUS);
     app.view.status[0] = 0;
@@ -207,67 +165,20 @@ void shelf_reload_theme(void)
     InvalidateRect(app.hwnd, NULL, FALSE);
 }
 
-/* ---------- «Компьютер»: загрузка ЦП, памяти, видео ---------- */
-
-static void stats_start(void)
-{
-    if (!pref_on(PREF_SHOW_STATS)) {
-        app.view.stats = NULL;
-        return;
-    }
-    sysstat_update(&app.stats);               /* первый замер — точка отсчёта для ЦП */
-    app.view.stats = &app.stats;
-    SetTimer(app.hwnd, TIMER_STATS, STATS_EVERY_MS, NULL);
-}
-
-static void stats_stop(void)
-{
-    KillTimer(app.hwnd, TIMER_STATS);
-    sysstat_stop();
-}
-
-static void stats_tick(void)
-{
-    sysstat_update(&app.stats);
-    InvalidateRect(app.hwnd, NULL, FALSE);
-}
-
-void shelf_stats_restart(void)
-{
-    stats_stop();
-    if (app.visible)
-        stats_start();
-    else
-        app.view.stats = NULL;
-    InvalidateRect(app.hwnd, NULL, FALSE);
-}
-
-/* ---------- Новое на столе и в Загрузках — сразу на открытой полке ---------- */
-
-void shelf_files_changed(void)
-{
-    SetTimer(app.hwnd, TIMER_FS, FS_SETTLE_MS, NULL);      /* перезапуск таймера = ждём тишины */
-}
-
-static void files_settled(void)
-{
-    KillTimer(app.hwnd, TIMER_FS);
-    if (app.visible)                                      /* закрыта — перечитается при открытии */
-        shelf_reload();
-}
-
 /* ---------- Показ и прятание ---------- */
 
 /* Окно, открытое не по нажатию пользователя (угол экрана), Windows может
    не пустить на передний план. Тогда на миг «прицепляемся» к очереди ввода
-   окна, которое сейчас впереди: стандартный и безопасный приём. */
-static void bring_to_front(HWND w)
+   окна, которое сейчас впереди: стандартный и безопасный приём. К зависшему
+   окну не цепляемся — иначе зависли бы вместе с ним. */
+void shelf_bring_to_front(void)
 {
-    if (SetForegroundWindow(w))
-        return;
+    HWND w = app.hwnd;
+    SetForegroundWindow(w);
     HWND fg = GetForegroundWindow();
-    DWORD theirs = fg ? GetWindowThreadProcessId(fg, NULL) : 0;
-    DWORD mine = GetCurrentThreadId();
+    if (fg == w || !fg || IsHungAppWindow(fg))
+        return;
+    DWORD theirs = GetWindowThreadProcessId(fg, NULL), mine = GetCurrentThreadId();
     if (theirs && theirs != mine && AttachThreadInput(mine, theirs, TRUE)) {
         SetForegroundWindow(w);
         AttachThreadInput(mine, theirs, FALSE);
@@ -276,19 +187,17 @@ static void bring_to_front(HWND w)
 
 void shelf_show(void)
 {
-    items_scan(&app.items);                   /* стол, своё и Steam могли поменяться */
     app.view.hover = -1;
     app.view.status[0] = 0;
     model_clear_query(&app.view.model);
     ZeroMemory(app.view.model.scroll, sizeof app.view.model.scroll);
-    app.apps_loaded = FALSE;
-    search_dirs_load(&app.search_dirs);
     app.visible = TRUE;
-    shelf_query_changed();
-    stats_start();
+    app.front_tries = 0;
+    data_shelf_shown();                       /* освежить значки и программы — в фоне, окно не ждёт */
+    shelf_query_changed();                    /* а показываем сразу то, что уже знаем */
     place_window();
     InvalidateRect(app.hwnd, NULL, FALSE);
-    bring_to_front(app.hwnd);
+    shelf_bring_to_front();
     app_trace("show");
 }
 
@@ -299,7 +208,7 @@ void shelf_hide(void)
     app_trace("hide");
     app.visible = FALSE;
     app.hidden_at = GetTickCount();
-    stats_stop();                             /* полку не видно — и считать незачем */
+    data_shelf_hidden();                      /* полку не видно — и замерять незачем */
     ShowWindow(app.hwnd, SW_HIDE);
 }
 
@@ -311,23 +220,17 @@ void shelf_toggle(void)
         shelf_show();
 }
 
-void shelf_on_timer(UINT_PTR id)
-{
-    switch (id) {
-    case TIMER_STATUS: status_expired(); break;
-    case TIMER_FILES:  start_file_search(); break;
-    case TIMER_STATS:  stats_tick(); break;
-    case TIMER_FS:     files_settled(); break;
-    default: break;
-    }
-}
-
 /* ---------- Что выбрано ---------- */
 
 const Item *shelf_selected_item(void)
 {
     int i = model_selected(&app.view.model);
     return i >= 0 && i < app.items.count ? &app.items.items[i] : NULL;
+}
+
+const Item *shelf_find_item(const wchar_t *path)
+{
+    return path && path[0] ? items_find(&app.items, path) : NULL;
 }
 
 int shelf_current_group(void)

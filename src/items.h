@@ -33,9 +33,13 @@ typedef struct {
     int   count, cap;
 } ItemList;
 
-/* Перечитывает все источники. Нужен CoInitialize в этом потоке. */
+/* Перечитывает все источники в свой список. Читает диск (стол, библиотеки Steam,
+   Загрузки) и может задуматься, если диск спит, — поэтому Полка зовёт это из
+   фонового потока, а окну достаётся готовый список. Нужен CoInitialize в потоке. */
 void  items_scan(ItemList *list);
 void  items_free(ItemList *list);
+BOOL  items_same(const ItemList *a, const ItemList *b);                 /* ничего не поменялось? */
+const Item *items_find(const ItemList *list, const wchar_t *path);      /* значок с таким путём или NULL */
 Item *items_push(ItemList *list);   /* новый пустой элемент в конце (для steam.c) */
 
 /* Первый значок группы и сколько их (список отсортирован по группам). */
@@ -51,5 +55,3 @@ void  items_remove(const Item *item);
 void  items_unhide_all(void);
 int   items_hidden_count(void);              /* сколько значков убрано с полки (Del) */
 
-/* Общий значок по типу файла (как у любого .pdf, .exe…) — сам файл не открывается. */
-int   items_type_icon(const wchar_t *path, DWORD attrs);

@@ -15,10 +15,14 @@
 #define MAX_LIBS    16
 #define MAX_ICONS   1000
 
-/* Картинки игр грузятся один раз за запуск полки: декодировать сотню jpg
-   при каждом открытии было бы заметно. */
-static struct { unsigned appid; HBITMAP bmp; } g_icons[MAX_ICONS];
+/* Картинки игр грузятся один раз за запуск Полки: декодировать сотню jpg при
+   каждом перечитывании было бы заметно. Картинка живёт, пока Полка работает:
+   на неё ссылаются значки уже показанного списка. Для двух вариантов настройки
+   «Картинки игр» (чёткие обложки / значки Steam) картинки хранятся отдельно,
+   поэтому после переключения старые никуда не пропадают из-под рук. */
+static struct { unsigned appid; BOOL prefer_icon; HBITMAP bmp; } g_icons[MAX_ICONS];
 static int g_icon_count;
+static SRWLOCK g_icons_lock = SRWLOCK_INIT;   /* перечитывают из фонового потока — по одному */
 
 BOOL steam_vdf_value(const char *text, const char *key, char *out, size_t cap)
 {
@@ -142,20 +146,11 @@ static BOOL find_image(const wchar_t *dir, const wchar_t *prefix, BOOL hex40, in
      4. значок любого размера (у Steam он часто 32x32 — лучше, чем ничего);
      5. library_capsule.
    Нет ничего — NULL (тогда в Классике будет джойстик). */
-static BOOL g_prefer_icon;
+static volatile LONG g_prefer_icon;   /* меняет поток окна, читает перечитывание в фоне */
 
-void steam_set_prefer_icon(BOOL prefer_icon) { g_prefer_icon = prefer_icon; }
+void steam_set_prefer_icon(BOOL prefer_icon) { InterlockedExchange(&g_prefer_icon, prefer_icon != 0); }
 
-void steam_forget_pictures(void)
-{
-    for (int i = 0; i < g_icon_count; i++)
-        if (g_icons[i].bmp)
-            DeleteObject(g_icons[i].bmp);
-    g_icon_count = 0;
-    picture_forget_scaled();
-}
-
-static HBITMAP load_icon(const wchar_t *root, unsigned appid)
+static HBITMAP load_icon(const wchar_t *root, unsigned appid, BOOL prefer_icon)
 {
     static const struct { const wchar_t *flat; const wchar_t *prefix; BOOL crop; int min_side; } kOrder[] = {
         { L"icon",               NULL,               FALSE, SHARP_MIN },
@@ -173,25 +168,31 @@ static HBITMAP load_icon(const wchar_t *root, unsigned appid)
     for (size_t i = 0; i < ARRAYSIZE(kOrder) && !bmp; i++) {
         if (kOrder[i].flat) {
             StringCchPrintfW(path, MAX_PATH, L"%s\\%u_%s.jpg", cache, appid, kOrder[i].flat);
-            bmp = picture_load_sharp(path, ICON_PX, kOrder[i].crop, g_prefer_icon ? 0 : kOrder[i].min_side);
+            bmp = picture_load_sharp(path, ICON_PX, kOrder[i].crop, prefer_icon ? 0 : kOrder[i].min_side);
         }
         if (!bmp && find_image(dir, kOrder[i].prefix, kOrder[i].prefix == NULL, kOrder[i].prefix ? 2 : 0, path))
-            bmp = picture_load_sharp(path, ICON_PX, kOrder[i].crop, g_prefer_icon ? 0 : kOrder[i].min_side);
+            bmp = picture_load_sharp(path, ICON_PX, kOrder[i].crop, prefer_icon ? 0 : kOrder[i].min_side);
     }
     return bmp;
 }
 
-static HBITMAP cached_icon(const wchar_t *root, unsigned appid)
+static HBITMAP cached_icon(const wchar_t *root, unsigned appid, BOOL prefer_icon)
 {
-    for (int i = 0; i < g_icon_count; i++)
-        if (g_icons[i].appid == appid)
-            return g_icons[i].bmp;
-    HBITMAP bmp = load_icon(root, appid);
-    if (g_icon_count < MAX_ICONS) {          /* запоминаем и неудачу (NULL), чтобы не искать снова */
-        g_icons[g_icon_count].appid = appid;
-        g_icons[g_icon_count].bmp = bmp;
+    HBITMAP bmp = NULL;
+    int i = 0;
+    AcquireSRWLockExclusive(&g_icons_lock);
+    while (i < g_icon_count && !(g_icons[i].appid == appid && g_icons[i].prefer_icon == prefer_icon))
+        i++;
+    if (i < g_icon_count) {
+        bmp = g_icons[i].bmp;
+    } else if (g_icon_count < MAX_ICONS) {    /* запоминаем и неудачу (NULL), чтобы не искать снова */
+        bmp = load_icon(root, appid, prefer_icon);
+        g_icons[i].appid = appid;
+        g_icons[i].prefer_icon = prefer_icon;
+        g_icons[i].bmp = bmp;
         g_icon_count++;
-    }
+    }                                         /* места нет — без картинки, а не грузить её каждый раз заново */
+    ReleaseSRWLockExclusive(&g_icons_lock);
     return bmp;
 }
 
@@ -230,7 +231,7 @@ static BOOL already_listed(const ItemList *list, unsigned appid)
     return FALSE;
 }
 
-static void add_game(ItemList *list, const wchar_t *root, int steam_icon, const char *text)
+static void add_game(ItemList *list, const wchar_t *root, int steam_icon, BOOL prefer_icon, const char *text)
 {
     char id_s[16], name_s[256], flags_s[16];
     if (!steam_vdf_value(text, "appid", id_s, sizeof id_s) ||
@@ -252,7 +253,7 @@ static void add_game(ItemList *list, const wchar_t *root, int steam_icon, const 
     item->type = TYPE_GAME;
     item->steam_id = appid;
     item->icon = steam_icon;
-    item->picture = cached_icon(root, appid);
+    item->picture = cached_icon(root, appid, prefer_icon);
     DWORD saved = settings_sub_get(SUB_GROUPS, item->path, (DWORD)-1);
     item->group = saved < GROUP_COUNT ? (int)saved : GROUP_GAMES;
 }
@@ -260,9 +261,10 @@ static void add_game(ItemList *list, const wchar_t *root, int steam_icon, const 
 int steam_scan(ItemList *list)
 {
     wchar_t root[MAX_PATH], path[MAX_PATH];
-    static wchar_t libs[MAX_LIBS][MAX_PATH];
+    wchar_t libs[MAX_LIBS][MAX_PATH];
     SHFILEINFOW info;
     int before = list->count;
+    BOOL prefer_icon = g_prefer_icon != 0;    /* один раз на всё перечитывание */
 
     if (!steam_root(root, MAX_PATH))
         return 0;
@@ -281,7 +283,7 @@ int steam_scan(ItemList *list)
             StringCchPrintfW(path, MAX_PATH, L"%s\\steamapps\\%s", libs[i], fd.cFileName);
             char *text = read_text(path);
             if (text) {
-                add_game(list, root, steam_icon, text);
+                add_game(list, root, steam_icon, prefer_icon, text);
                 free(text);
             }
         } while (FindNextFileW(h, &fd));
