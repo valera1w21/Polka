@@ -21,6 +21,21 @@ BOOL pick_file(HWND owner, const wchar_t *title, const wchar_t *filter, BOOL kee
     return GetOpenFileNameW(&ofn);
 }
 
+BOOL pick_save_file(HWND owner, const wchar_t *title, const wchar_t *filter, const wchar_t *suggested,
+                    const wchar_t *ext, wchar_t *out)
+{
+    OPENFILENAMEW ofn = { .lStructSize = sizeof ofn };
+    StringCchCopyW(out, MAX_PATH, suggested ? suggested : L"");
+    ofn.hwndOwner = owner;
+    ofn.lpstrFilter = filter ? filter : L"Все файлы\0*.*\0";
+    ofn.lpstrFile = out;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrTitle = title;
+    ofn.lpstrDefExt = ext;
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+    return GetSaveFileNameW(&ofn);
+}
+
 BOOL pick_folder(HWND owner, const wchar_t *title, wchar_t *out)
 {
     IFileOpenDialog *dlg = NULL;

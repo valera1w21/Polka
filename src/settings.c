@@ -1,11 +1,32 @@
 #include <windows.h>
 #include <strsafe.h>
+#include <stdlib.h>
 #include "settings.h"
 
-#define KEY_MAIN  L"Software\\Polka"
-#define KEY_RUN   L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+/* Где лежат настройки и запись автозапуска. Меняют только проверки (settings_use_root),
+   до запуска потоков. */
+static wchar_t g_root[48] = L"Software\\Polka";
+static wchar_t g_run[80] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+static BOOL g_test_root;
+#define KEY_MAIN  g_root
+#define KEY_RUN   g_run
 #define RUN_VALUE L"Polka"
 #define RECENT    L"Recent"
+
+void settings_use_root(const wchar_t *key)
+{
+    StringCchCopyW(g_root, ARRAYSIZE(g_root), key);
+    StringCchPrintfW(g_run, ARRAYSIZE(g_run), L"%s\\Run", key);   /* и автозапуск — понарошку, туда же */
+    g_test_root = TRUE;
+}
+
+void settings_delete_root(void)
+{
+    if (g_test_root)                              /* настоящие настройки так не стереть */
+        RegDeleteTreeW(HKEY_CURRENT_USER, g_root);
+}
+
+#define SUB_KEY_MAX 80   /* «Software\Polka\SearchFolders» и подобное — с запасом */
 
 static BOOL sub_key(const wchar_t *sub, wchar_t *out, size_t cap)
 {
@@ -53,36 +74,36 @@ void settings_set_text(const wchar_t *name, const wchar_t *text)
 
 DWORD settings_sub_get(const wchar_t *sub, const wchar_t *name, DWORD fallback)
 {
-    wchar_t key[64];
-    return sub_key(sub, key, 64) ? read_dword(key, name, fallback) : fallback;
+    wchar_t key[SUB_KEY_MAX];
+    return sub_key(sub, key, SUB_KEY_MAX) ? read_dword(key, name, fallback) : fallback;
 }
 
 void settings_sub_set(const wchar_t *sub, const wchar_t *name, DWORD value)
 {
-    wchar_t key[64];
-    if (sub_key(sub, key, 64))
+    wchar_t key[SUB_KEY_MAX];
+    if (sub_key(sub, key, SUB_KEY_MAX))
         write_value(key, name, REG_DWORD, &value, sizeof value);
 }
 
 void settings_sub_delete(const wchar_t *sub, const wchar_t *name)
 {
-    wchar_t key[64];
-    if (sub_key(sub, key, 64))
+    wchar_t key[SUB_KEY_MAX];
+    if (sub_key(sub, key, SUB_KEY_MAX))
         RegDeleteKeyValueW(HKEY_CURRENT_USER, key, name);
 }
 
 void settings_sub_clear(const wchar_t *sub)
 {
-    wchar_t key[64];
-    if (sub_key(sub, key, 64))
+    wchar_t key[SUB_KEY_MAX];
+    if (sub_key(sub, key, SUB_KEY_MAX))
         RegDeleteTreeW(HKEY_CURRENT_USER, key);
 }
 
 void settings_sub_enum(const wchar_t *sub, SettingsEnumFn fn, void *ctx)
 {
-    wchar_t key[64];
+    wchar_t key[SUB_KEY_MAX];
     HKEY k;
-    if (!sub_key(sub, key, 64) ||
+    if (!sub_key(sub, key, SUB_KEY_MAX) ||
         RegOpenKeyExW(HKEY_CURRENT_USER, key, 0, KEY_QUERY_VALUE, &k) != ERROR_SUCCESS)
         return;
     for (DWORD i = 0;; i++) {
@@ -95,6 +116,43 @@ void settings_sub_enum(const wchar_t *sub, SettingsEnumFn fn, void *ctx)
             fn(name, value, ctx);
     }
     RegCloseKey(k);
+}
+
+wchar_t *settings_sub_get_list(const wchar_t *sub, const wchar_t *name)
+{
+    wchar_t key[SUB_KEY_MAX];
+    DWORD size = 0;
+    if (!sub_key(sub, key, SUB_KEY_MAX) ||
+        RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_MULTI_SZ, NULL, NULL, &size) != ERROR_SUCCESS || !size)
+        return NULL;
+    /* Два лишних нуля в конце: чужая правка реестра не оставит список без конца. */
+    wchar_t *list = calloc(size / sizeof(wchar_t) + 3, sizeof(wchar_t));
+    if (list && RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_MULTI_SZ, NULL, list, &size) != ERROR_SUCCESS) {
+        free(list);                              /* между двумя чтениями список успели поменять */
+        list = NULL;
+    }
+    return list;
+}
+
+void settings_sub_set_list(const wchar_t *sub, const wchar_t *name, const wchar_t *const *lines, int count)
+{
+    wchar_t key[SUB_KEY_MAX];
+    size_t chars = 1;
+    for (int i = 0; i < count; i++)
+        chars += (size_t)lstrlenW(lines[i]) + 1;
+    wchar_t *list = calloc(chars, sizeof(wchar_t));
+    if (!list || !sub_key(sub, key, SUB_KEY_MAX)) {
+        free(list);
+        return;
+    }
+    size_t at = 0;
+    for (int i = 0; i < count; i++) {
+        size_t len = (size_t)lstrlenW(lines[i]) + 1;
+        CopyMemory(list + at, lines[i], len * sizeof(wchar_t));
+        at += len;
+    }
+    write_value(key, name, REG_MULTI_SZ, list, (DWORD)(chars * sizeof(wchar_t)));
+    free(list);
 }
 
 /* «Недавние» хранятся одной строкой REG_MULTI_SZ: путь\0путь\0\0 */
@@ -135,6 +193,8 @@ void settings_recent_push(const wchar_t *path)
             StringCchCopyW(list[kept++], MAX_PATH, list[i]);
     recent_save(list, kept);
 }
+
+void settings_recent_clear(void) { RegDeleteKeyValueW(HKEY_CURRENT_USER, KEY_MAIN, RECENT); }
 
 void settings_recent_remove(const wchar_t *path)
 {

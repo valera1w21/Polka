@@ -21,6 +21,7 @@ typedef enum {
     SID_CALC, SID_WINSET, SID_SEARCH_ADD,
     SID_UPDATE_AUTO, SID_UPDATE_CHECK,
     SID_AUTOSTART, SID_RESET_GROUPS, SID_EXIT,
+    SID_OTHER_GAMES, SID_RESET_ORDER, SID_BACKUP_SAVE, SID_BACKUP_LOAD,   /* новые — в конец: номера старых не меняются */
     SID_SEARCH_DIR_FIRST = 100,                   /* + номер своей папки: «не искать здесь» */
 } SettingId;
 
@@ -61,6 +62,7 @@ static void look_section(SettingRows *r)
     choice(r, SID_THEME, L"Вид полки", app.view.theme->name);
     choice(r, SID_ICON_SIZE, L"Размер значков", kSizeNames[pref_get(PREF_ICON_SIZE)]);
     choice(r, SID_GAME_PICTURES, L"Картинки игр", pref_on(PREF_GAME_PICTURES) ? L"Значки Steam" : L"Чёткие обложки");
+    toggle(r, SID_OTHER_GAMES, L"Игры из Epic, GOG, Ubisoft и Riot", PREF_OTHER_GAMES);
     choice(r, SID_CLASSIC_ICONS, L"Значки Классики",
            pref_text(TEXT_CLASSIC_ICONS, file, MAX_PATH) ? L"Из файла" : L"Свои, в стиле 95");
     toggle(r, SID_SHOW_STATS, L"Показывать загрузку компьютера", PREF_SHOW_STATS);
@@ -127,11 +129,20 @@ static void update_section(SettingRows *r)
     button(r, SID_UPDATE_CHECK, app.update ? L"Обновить…" : L"Проверить сейчас", text);
 }
 
+/* Полка в файл и обратно — чтобы пережить переустановку Windows. */
+static void backup_section(SettingRows *r)
+{
+    header(r, L"Копия полки");
+    button(r, SID_BACKUP_SAVE, L"Сохранить полку в файл…", L"группы, порядок, настройки");
+    button(r, SID_BACKUP_LOAD, L"Загрузить полку из файла…", L"заменит нынешнюю");
+}
+
 static void system_section(SettingRows *r)
 {
     header(r, L"Система");
     add_row(r, SID_AUTOSTART, SR_TOGGLE, L"Запускать вместе с Windows", NULL, settings_autostart_get());
     button(r, SID_RESET_GROUPS, L"Разложить по группам заново", L"забыть переносы");
+    button(r, SID_RESET_ORDER, L"Расставить по алфавиту заново", L"забыть свой порядок");
     button(r, SID_EXIT, L"Закрыть Полку", L"значки вернутся на стол");
     r->rows[r->count - 1].danger = TRUE;
 }
@@ -145,6 +156,7 @@ static void build(SettingRows *r)
     desktop_section(r);
     search_section(r);
     update_section(r);
+    backup_section(r);
     system_section(r);
 }
 
@@ -268,6 +280,20 @@ static void special_row(SettingId id, int step)
         break;
     case SID_RESET_GROUPS:
         reset_groups();
+        break;
+    case SID_RESET_ORDER:
+        action_reset_order();
+        break;
+    case SID_OTHER_GAMES:
+        pref_toggle(PREF_OTHER_GAMES);
+        app_apply_prefs();
+        data_reload_items();                         /* игры появятся или пропадут при перечитывании */
+        break;
+    case SID_BACKUP_SAVE:
+        action_backup_save();
+        break;
+    case SID_BACKUP_LOAD:
+        action_backup_load();
         break;
     case SID_EXIT:
         settings_window_close();

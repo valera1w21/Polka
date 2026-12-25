@@ -184,6 +184,9 @@ static void paint_box(const View *v, HDC dc, int g)
     RECT hi = { outer.left + px(v, 1), outer.top + px(v, 1), outer.right + px(v, 1), outer.bottom + px(v, 1) };
     frame_rect(dc, &hi, C_LIGHT, px(v, 1));
     frame_rect(dc, &outer, C_SHADOW, px(v, 1));
+    BOOL target = v->drag.active && v->drag.pane == g;       /* сюда сейчас что-то тащат */
+    if (target && (v->drag.pos < 0 || m->count[g] == 0))
+        frame_rect(dc, &outer, C_NAVY, px(v, 2));            /* «ляжет в эту группу» — синяя рамка */
 
     wchar_t title[48];
     StringCchPrintfW(title, 48, L" %s (%d) ", model_pane_title(m, g), m->count[g]);
@@ -224,6 +227,16 @@ static void paint_box(const View *v, HDC dc, int g)
         }
         text_out(dc, v->font[F_TEXT], selected ? C_WHITE : C_TEXT, it->name, &label,
                  DT_CENTER | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
+    }
+    /* Пока значок тащат: синяя черта там, куда он встанет. */
+    if (target && v->drag.pos >= 0 && m->count[g] > 0) {
+        BOOL at_end = v->drag.pos >= m->count[g];             /* в конец: справа от последнего */
+        int cell = at_end ? m->count[g] - 1 : v->drag.pos, row = cell / PER_ROW - m->scroll[g];
+        if (row >= 0 && row < rows) {
+            int x = c.left + (cell % PER_ROW) * cw + (at_end ? cw : 0);
+            RECT bar = { x - px(v, 1), c.top + row * ch + px(v, 2), x + px(v, 1), c.top + row * ch + px(v, 4) + 32 + px(v, 4) };
+            fill_rect(dc, &bar, C_NAVY);
+        }
     }
     /* Полоса прокрутки в стиле Windows 98: вдавленная дорожка и выпуклый ползунок. */
     int total = (m->count[g] + PER_ROW - 1) / PER_ROW;
@@ -441,4 +454,25 @@ static Hit hit_(const View *v, POINT pt)
     return h;
 }
 
-const Theme THEME_CLASSIC = { L"Классика", PANES_GROUPS, open_, close_, size_, paint_, hit_, per_row_, rows_, result_rows_ };
+/* Над значками колонки — место между ними (левая половина значка — перед ним,
+   правая — после); над остальной рамкой группы — «в эту группу». */
+static DropSpot drop_(const View *v, POINT pt)
+{
+    DropSpot s = { -1, -1 };
+    for (int g = 0; !v->search && g < GROUP_COUNT; g++) {
+        RECT box = box_rect(v, g), c = cells_rect(v, g);
+        if (!PtInRect(&box, pt))
+            continue;
+        s.pane = g;
+        if (PtInRect(&c, pt)) {
+            int cw = (c.right - c.left - px(v, 14)) / PER_ROW, n = v->model.count[g];
+            int col = (pt.x - c.left + cw / 2) / cw;
+            int k = ((pt.y - c.top) / px(v, CELL_H) + v->model.scroll[g]) * PER_ROW + (col > PER_ROW ? PER_ROW : col);
+            s.pos = k > n ? n : k;
+        }
+        break;
+    }
+    return s;
+}
+
+const Theme THEME_CLASSIC = { L"Классика", PANES_GROUPS, open_, close_, size_, paint_, hit_, drop_, per_row_, rows_, result_rows_ };

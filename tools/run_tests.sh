@@ -1,7 +1,8 @@
 #!/bin/bash
 # Собрать и прогнать проверки из test/ (test_*.c):
 #     bash tools/run_tests.sh
-# На Windows (Git Bash) проверки запускаются как есть, на Linux — через Wine.
+# На Windows (Git Bash) проверки запускаются как есть, на Linux — через Wine
+# (так же их гоняет GitHub при каждом изменении: .github/workflows/tests.yml).
 #
 # Проверки собираются со всеми файлами src/, КРОМЕ главного окна (main.c и
 # его части — список ниже). Так заодно проверяется, что остальные модули от
@@ -10,12 +11,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP_PARTS='main|shelf|shelf_data|actions|menus|input|settings_page|app_update'
+APP_PARTS='main|shelf|shelf_data|actions|menus|input|drag|settings_page|app_update'
 
 if command -v zig >/dev/null 2>&1; then Z=zig; else Z="${PYTHON:-python3} -m ziglang"; fi
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) RUN=() ;;
-    *) RUN=(wine) ;;
+    *)  RUN=("${WINE:-wine}")
+        command -v "${RUN[0]}" >/dev/null 2>&1 || { echo "Нужен Wine (sudo apt install wine wine64)" >&2; exit 1; } ;;
 esac
 
 LIB=()

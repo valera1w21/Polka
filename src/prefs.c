@@ -24,6 +24,7 @@ static const PrefInfo kPrefs[PREF_COUNT] = {
     [PREF_SEARCH_WINSET] = { L"SearchWindowsSettings", 1, 2 },
     [PREF_UPDATE_AUTO]   = { L"UpdateCheck",           1, 2 },
     [PREF_WELCOMED]      = { L"Welcomed",              0, 2 },
+    [PREF_OTHER_GAMES]   = { L"OtherLauncherGames",    1, 2 },
 };
 
 static const wchar_t *const kTextPrefs[TEXT_PREF_COUNT] = {
@@ -58,5 +59,9 @@ DWORD pref_step(Pref p, int step)
     return (DWORD)next;
 }
 
+const wchar_t *pref_name(Pref p)  { return kPrefs[p].name; }
+DWORD          pref_count(Pref p) { return kPrefs[p].count; }
+
+const wchar_t *pref_text_name(TextPref p) { return kTextPrefs[p]; }
 BOOL pref_text(TextPref p, wchar_t *out, DWORD cap) { return settings_get_text(kTextPrefs[p], out, cap); }
 void pref_set_text(TextPref p, const wchar_t *text) { settings_set_text(kTextPrefs[p], text); }

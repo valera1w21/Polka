@@ -21,6 +21,7 @@
 
 static Worker g_items, g_apps, g_stats;
 static BOOL g_apps_asked;     /* в это открытие полки список программ уже просили освежить */
+static LONG g_items_from;     /* ответы на просьбы старше этой не берём (см. data_items_edited) */
 
 /* ---------- Значки полки ---------- */
 
@@ -46,13 +47,22 @@ void data_reload_items(void)
     worker_request(&g_items);
 }
 
-/* Результаты приходят по порядку, каждый новее того, что на экране. Если ничего
-   не поменялось — не трогаем, чтобы на экране ничего не дёргалось. */
-static void items_arrived(ItemList *fresh)
+/* Список в памяти поправили сами (переставили значок), и полка уже показывает
+   новый порядок. Ответ на просьбу, сделанную до этого, показал бы старый — значок
+   на миг прыгнул бы обратно. Поэтому такие ответы больше не берём и просим
+   перечитать заново: придёт то же, что на экране, и ничего не дёрнется. */
+void data_items_edited(void)
+{
+    g_items_from = worker_request(&g_items);
+}
+
+/* Результаты приходят по порядку, каждый новее предыдущего. Если ничего не
+   поменялось — не трогаем, чтобы на экране ничего не дёргалось. */
+static void items_arrived(LONG number, ItemList *fresh)
 {
     if (!fresh)
         return;
-    if (items_same(fresh, &app.items))
+    if (number - g_items_from < 0 || items_same(fresh, &app.items))
         drop_items(fresh);
     else
         shelf_replace_items(fresh);
@@ -214,7 +224,7 @@ void data_files_changed(void)
 void data_arrived(UINT msg, WPARAM number, LPARAM result)
 {
     switch (msg) {
-    case WM_APP_ITEMS: items_arrived((ItemList *)result); break;
+    case WM_APP_ITEMS: items_arrived((LONG)number, (ItemList *)result); break;
     case WM_APP_APPS:  apps_arrived((AppList *)result); break;
     case WM_APP_STATS: stats_arrived((SysStat *)result); break;
     case WM_APP_FILES: files_arrived(number, (FileResults *)result); break;

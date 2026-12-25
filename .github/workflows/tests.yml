@@ -1,0 +1,56 @@
+# Проверки: при каждом изменении GitHub сам собирает Полку и гоняет все проверки
+# (tools/run_tests.sh). Полка — программа для Windows, поэтому на машине GitHub
+# (там Linux) проверки идут в Wine — так же, как их гоняют при разработке.
+#
+# Что это даёт: если правка что-то сломала, у коммита появится красный крестик
+# раньше, чем из неё выйдет выпуск. Зелёная галочка — всё, что проверяется
+# автоматически, работает.
+#
+# Здесь нет ни секретов, ни права что-то менять в репозитории: только прочитать
+# код. Чужие действия закреплены по точному коммиту, пакеты — по хэшу.
+name: Проверки
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true   # пришла правка новее — старую проверку незачем доделывать
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Zig
+        run: python -m pip install --require-hashes -r tools/requirements-build.txt
+
+      - name: Wine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wine wine64 libwine fonts-wine xvfb xauth
+
+      # Та же сборка, что и при выпуске: если она не собирается, выпуск бы тоже не вышел.
+      - name: Сборка
+        run: PYTHON=python bash tools/build_release.sh 0.0.0
+
+      - name: Проверки
+        env:
+          PYTHON: python
+          WINEDEBUG: -all
+          WINEDLLOVERRIDES: mscoree,mshtml=   # без окошек «установить Mono/Gecko?» — их некому нажать
+        run: xvfb-run -a bash tools/run_tests.sh

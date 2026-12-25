@@ -7,11 +7,13 @@
      actions.c       — что сделать со значком или найденным: открыть, перенести, убрать…;
      menus.c         — меню у часов и по правой кнопке;
      input.c         — клавиатура, мышь, вспышка после щелчка;
+     drag.c          — перетаскивание: значок мышью на своё место, файлы из Проводника — на полку;
      settings_page.c — окно настроек: какие строки показать и что делает каждая;
      app_update.c    — проверка и установка обновлений.
    Части без общего состояния живут отдельно: prefs (настройки), tray (значок
    у часов), after_game («после игры»), worker (фоновый работник), hotkey,
-   glazok, search_dirs, pick (окна выбора файла) и другие.
+   glazok, search_dirs, pick (окна выбора файла), order (свой порядок значков),
+   games (игры из Epic, GOG…), backup (полка в файл и обратно), drop и другие.
 
    Главное правило: поток окна не читает диск и не ждёт систему. Всё такое
    делают фоновые потоки, а окну присылают готовый результат (shelf_data.c).
@@ -108,6 +110,14 @@ void app_desktop_apply(void);        /* значки стола — как в н
 void app_hotkey_apply(void);         /* горячая клавиша — как в настройке */
 void app_tray_tip(void);             /* подсказка у часов: версия и чем открыть */
 void app_apply_prefs(void);          /* раздать настройки частям: размер значков, угол, поиск, тишина… */
+void app_reload_prefs(void);         /* настройки заменили целиком (полку загрузили из файла) — применить всё заново */
+
+/* Держат ли сейчас кнопку мыши. Пока держат — что-то тащат (может быть, файл на
+   полку), и полка сама ни к кому в очередь ввода не лезет и не прячется. */
+static inline BOOL app_mouse_held(void)
+{
+    return (GetAsyncKeyState(VK_LBUTTON) & 0x8000) || (GetAsyncKeyState(VK_RBUTTON) & 0x8000);
+}
 
 #ifdef POLKA_TEST
 void app_trace(const char *format, ...);   /* проверки: что происходило, в polka-trace.txt */
@@ -124,6 +134,7 @@ void shelf_rebuild(void);            /* колонки и поиск занов�
 void shelf_search_refresh(void);     /* только строки поиска заново (пришли файлы или программы) */
 void shelf_query_changed(void);      /* поменялась строка поиска */
 void shelf_replace_items(ItemList *fresh);   /* новый список значков вместо старого; выбор — на том же значке */
+void shelf_items_resorted(const wchar_t *select);   /* список пересортировали на месте; выбрать значок с этим путём */
 void shelf_status(const wchar_t *text);   /* сообщение внизу, гаснет через 4 секунды */
 void shelf_status_expired(void);     /* TIMER_STATUS */
 void shelf_set_theme(int index);
@@ -131,11 +142,13 @@ void shelf_reload_theme(void);       /* вид заново (например, �
 const Item *shelf_selected_item(void);               /* живёт до следующего сообщения */
 const Item *shelf_find_item(const wchar_t *path);    /* значок с таким путём в нынешнем списке или NULL */
 int  shelf_current_group(void);      /* в какую группу класть новое */
+int  shelf_pane_group(int pane);     /* группа колонки или вкладки; -1 — это не группа («Новое», «Недавние», «Все») */
 
 /* ---- shelf_data.c ---- (всё читается в фоне; ответы приходят сообщениями) */
 void data_start(void);               /* запустить фоновых работников и первое чтение */
 void data_stop(void);
 void data_reload_items(void);        /* попросить перечитать значки; полка обновится, когда придёт ответ */
+void data_items_edited(void);        /* список в памяти поправили сами: прежние ответы не брать, перечитать */
 void data_shelf_shown(void);         /* полку открыли: освежить значки и программы, начать замеры */
 void data_shelf_hidden(void);
 void data_query_changed(void);       /* набрали другое: найденные файлы устарели */
@@ -151,6 +164,12 @@ void action_open_row(const Row *row);
 void action_locate_item(const Item *item);
 void action_locate_path(const wchar_t *path);
 void action_move_item(const Item *item, int group);
+void action_place_item(const Item *item, int group, const wchar_t *before);   /* на своё место: перед значком before (NULL — в конец) */
+void action_shift_selected(int dx, int dy);   /* сдвинуть выбранный значок среди соседей: на dx мест и dy рядов */
+void action_add_files(const wchar_t (*paths)[MAX_PATH], int count, int group);   /* файлы на полку; group < 0 — подобрать самой */
+void action_reset_order(void);       /* забыть свой порядок — снова по алфавиту */
+void action_backup_save(void);       /* сохранить полку в файл */
+void action_backup_load(void);       /* загрузить полку из файла */
 void action_pin_row(const Row *row, int group);
 void action_remove_item(const Item *item);
 void action_add_to_shelf(BOOL folder, int group);
@@ -182,6 +201,15 @@ BOOL input_click_counts(void);       /* FALSE — отпускание кноп�
 void input_wheel(POINT screen, int delta);
 void input_mouse_move(POINT pt);
 void input_pulse_tick(void);
+
+/* ---- drag.c ---- */
+void drag_start(void);               /* начать принимать файлы из Проводника */
+void drag_stop(void);
+void drag_press(POINT pt);           /* нажали левую кнопку (может быть, на значке) */
+BOOL drag_move(POINT pt);            /* TRUE — значок тащат: подсветку под мышью не трогать */
+BOOL drag_release(POINT pt);         /* TRUE — это было перетаскивание, щелчком не считать */
+BOOL drag_cancel(void);              /* Esc, полка спряталась, мышь отобрали; TRUE — значок тащили */
+void drag_refresh(void);             /* полку прокрутили, пока тащат, — метку на новое место */
 
 /* ---- settings_page.c ---- */
 void settings_page_open(void);

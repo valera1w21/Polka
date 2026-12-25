@@ -39,6 +39,8 @@ static void build_panel(const View *v, UiCells *s, int g)
     const Model *m = &v->model;
     int x = kPanelX[g], w = kPanelW[g], inner = w - 2, name_w = inner - KIND_W - 1;
     BOOL active = g == m->pane;
+    BOOL target = v->drag.active && v->drag.pane == g;       /* сюда сейчас что-то тащат */
+    int mark = target ? v->drag.pos - m->scroll[g] : -1;     /* на какой строке панели метка «встанет сюда» */
 
     /* рамка и путь в заголовке */
     ui_cells_put(s, 1, x, L"╔", 1, BCYAN, BLUE);
@@ -47,7 +49,10 @@ static void build_panel(const View *v, UiCells *s, int g)
     wchar_t title[40];
     StringCchPrintfW(title, 40, L" %s ", kPath[g]);
     int tl = lstrlenW(title);
-    ui_cells_put(s, 1, x + 1 + (inner - tl) / 2, title, -1, active ? BLACK : BCYAN, active ? CYAN : BLUE);
+    if (target && v->drag.pos < 0)                           /* «ляжет в эту панель» — заголовок жёлтым */
+        ui_cells_put(s, 1, x + 1 + (inner - tl) / 2, title, -1, BLACK, YELLOW);
+    else
+        ui_cells_put(s, 1, x + 1 + (inner - tl) / 2, title, -1, active ? BLACK : BCYAN, active ? CYAN : BLUE);
 
     ui_cells_put(s, 2, x, L"║", 1, BCYAN, BLUE);
     ui_cells_center(s, 2, x + 1, L"Имя", name_w, YELLOW, BLUE);
@@ -57,7 +62,10 @@ static void build_panel(const View *v, UiCells *s, int g)
 
     for (int r = 0; r < ITEMS; r++) {
         int row = ITEM_ROW + r, k = m->scroll[g] + r;
-        ui_cells_put(s, row, x, L"║", 1, BCYAN, BLUE);
+        if (r == mark)                                       /* значок встанет перед этой строкой */
+            ui_cells_put(s, row, x, L"▶", 1, YELLOW, BLUE);
+        else
+            ui_cells_put(s, row, x, L"║", 1, BCYAN, BLUE);
         ui_cells_put(s, row, x + w - 1, L"║", 1, BCYAN, BLUE);
         if (k >= m->count[g]) {
             ui_cells_put(s, row, x + 1, L"", name_w, BCYAN, BLUE);
@@ -290,4 +298,23 @@ static Hit hit_(const View *v, POINT pt)
     return h;
 }
 
-const Theme THEME_DOS = { L"DOS", PANES_GROUPS, open_, close_, size_, paint_, hit_, per_row_, rows_, result_rows_ };
+/* Над строками панели — место между ними (верхняя половина строки — перед ней,
+   нижняя — после); над рамкой и заголовком панели — «в эту панель». */
+static DropSpot drop_(const View *v, POINT pt)
+{
+    DropSpot s = { -1, -1 };
+    int cell_h = VGA_H * v->scale, col = pt.x / (VGA_W * v->scale), row = pt.y / cell_h;
+    for (int g = 0; !v->search && g < GROUP_COUNT; g++) {
+        if (row < 1 || row > 22 || col < kPanelX[g] || col >= kPanelX[g] + kPanelW[g])
+            continue;
+        s.pane = g;
+        if (row >= ITEM_ROW && row < ITEM_ROW + ITEMS) {
+            int k = v->model.scroll[g] + (pt.y + cell_h / 2) / cell_h - ITEM_ROW, n = v->model.count[g];
+            s.pos = k > n ? n : k;
+        }
+        break;
+    }
+    return s;
+}
+
+const Theme THEME_DOS = { L"DOS", PANES_GROUPS, open_, close_, size_, paint_, hit_, drop_, per_row_, rows_, result_rows_ };

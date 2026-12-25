@@ -25,6 +25,20 @@ typedef struct {
     int     level;
 } Pulse;
 
+/* Куда попадёт то, что тащат мышью (значок полки или файлы из Проводника). */
+typedef struct {
+    int pane;      /* колонка или вкладка под мышью; -1 — мимо всех */
+    int pos;       /* перед каким по счёту значком встанет: 0…count (count — в конец);
+                      -1 — мышь не над значками, а на заголовке колонки или на вкладке */
+} DropSpot;
+
+/* Что нарисовать, пока тащат: метку «встанет сюда» или подсветку группы. */
+typedef struct {
+    BOOL active;
+    int  pane;     /* -1 — подсвечивать нечего */
+    int  pos;      /* >= 0 — метка перед этим местом; -1 — подсветить колонку (вкладку) целиком */
+} DragMark;
+
 typedef struct View View;
 
 typedef struct {
@@ -35,6 +49,7 @@ typedef struct {
     SIZE (*size)(const View *v);
     void (*paint)(const View *v, HDC dc, const RECT *rc);
     Hit  (*hit)(const View *v, POINT pt);
+    DropSpot (*drop)(const View *v, POINT pt);     /* куда встанет то, что тащат */
     int  (*per_row)(const View *v);                /* значков в ряду */
     int  (*rows)(const View *v);                   /* видимых рядов */
     int  (*result_rows)(const View *v);            /* видимых строк в результатах поиска */
@@ -56,6 +71,7 @@ struct View {
     Pulse           pulse;          /* вспышка после щелчка (level 0 — нет) */
     int             icon_size;      /* основной вид: 0 — маленькие, 1 — обычные, 2 — крупные */
     const SysStat  *stats;          /* загрузка компьютера; NULL — выключено в настройках */
+    DragMark        drag;           /* что-то тащат над полкой (drag.c) */
 };
 
 extern const Theme THEME_MAIN, THEME_CLASSIC, THEME_DOS;

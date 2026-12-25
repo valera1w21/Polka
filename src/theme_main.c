@@ -142,7 +142,10 @@ static void paint_sidebar(const View *v, HDC dc)
     for (int t = 0; t < TAB_COUNT; t++) {
         RECT r = tab_rect(v, t);
         int flash = pulse_level(v, HIT_PANE, t, 0);
-        if (t == m->pane || flash)
+        BOOL target = v->drag.active && v->drag.pane == t;   /* сюда сейчас что-то тащат */
+        if (target)
+            fill_round(dc, &r, mix_color(C_ACTIVE, tab_color(t), 96), px(v, 10));
+        else if (t == m->pane || flash)
             fill_round(dc, &r, mix_color(t == m->pane ? C_ACTIVE : C_SIDE, tab_color(t), flash / 4), px(v, 10));
         RECT dot = { r.left + px(v, 12), (r.top + r.bottom) / 2 - px(v, 4), 0, 0 };
         dot.right = dot.left + px(v, 8);
@@ -195,6 +198,31 @@ static void paint_search(const View *v, HDC dc)
     }
 }
 
+/* Пока тащат: полоска там, куда встанет значок, или рамка вокруг всей группы
+   (когда на полку кладут файлы — они лягут в эту группу). */
+static void paint_drag_mark(const View *v, HDC dc)
+{
+    const Model *m = &v->model;
+    int pane = m->pane, n = m->count[pane];
+    RECT g = grid_rect(v);
+    if (!v->drag.active || v->drag.pane != pane)
+        return;
+    if (v->drag.pos < 0 || n == 0) {
+        RECT frame = { g.left - px(v, 4), g.top - px(v, 4), g.right + px(v, 2), g.bottom };
+        frame_rect(dc, &frame, tab_color(pane), px(v, 2));
+        return;
+    }
+    int per_row = per_row_(v), cw = cell_w(v), ch = cell_h(v);
+    BOOL at_end = v->drag.pos >= n;                  /* в конец: справа от последнего значка */
+    int cell = at_end ? n - 1 : v->drag.pos;
+    int row = cell / per_row - m->scroll[pane];
+    if (row < 0 || row >= rows_(v))
+        return;
+    int x = g.left + (cell % per_row) * cw + (at_end ? cw : 0);
+    RECT bar = { x - px(v, 2), g.top + row * ch + px(v, 8), x + px(v, 2), g.top + (row + 1) * ch - px(v, 8) };
+    fill_round(dc, &bar, C_TEXT, px(v, 2));
+}
+
 static void paint_grid(const View *v, HDC dc)
 {
     const Model *m = &v->model;
@@ -211,7 +239,7 @@ static void paint_grid(const View *v, HDC dc)
         const wchar_t *text = m->query[0] ? L"Ничего не найдено. Backspace — стереть, Esc — очистить поиск."
                             : pane == TAB_RECENT ? L"Здесь появится то, что ты запускал через полку."
                             : pane == TAB_NEW ? L"Здесь появится то, что ты скачаешь, — сразу, как только докачается."
-                            : L"Пусто. Правая кнопка — «Добавить файл» или «Добавить папку».";
+                            : L"Пусто. Перетащи сюда файл или папку мышью — или правая кнопка → «Добавить файл».";
         text_out(dc, v->font[F_LABEL], C_MUTED, text, &msg, DT_CENTER | DT_WORDBREAK);
         return;
     }
@@ -327,10 +355,12 @@ static void paint_(const View *v, HDC dc, const RECT *rc)
     fill_rect(dc, rc, C_BG);
     paint_sidebar(v, dc);
     paint_search(v, dc);
-    if (v->search)
+    if (v->search) {
         paint_results(v, dc);
-    else
+    } else {
         paint_grid(v, dc);
+        paint_drag_mark(v, dc);
+    }
 
     RECT foot = { px(v, SIDEBAR + PAD + 4), px(v, H - 32), px(v, W - PAD), px(v, H - 12) };
     text_out(dc, v->font[F_SMALL], v->status[0] ? C_TEXT : C_MUTED,
@@ -389,4 +419,25 @@ static Hit hit_(const View *v, POINT pt)
     return h;
 }
 
-const Theme THEME_MAIN = { L"Основной", PANES_TABS, open_, close_, size_, paint_, hit_, per_row_, rows_, result_rows_ };
+/* Над вкладкой слева — «в эту группу»; над сеткой — место между значками:
+   левая половина плитки — перед ней, правая — после. */
+static DropSpot drop_(const View *v, POINT pt)
+{
+    DropSpot s = { -1, -1 };
+    for (int t = 0; t < TAB_COUNT; t++) {
+        RECT r = tab_rect(v, t);
+        if (PtInRect(&r, pt)) { s.pane = t; return s; }
+    }
+    RECT g = grid_rect(v);
+    if (v->search || !PtInRect(&g, pt))
+        return s;
+    int pane = v->model.pane, n = v->model.count[pane], per_row = per_row_(v), cw = cell_w(v);
+    int col = (pt.x - g.left + cw / 2) / cw;
+    int row = (pt.y - g.top) / cell_h(v) + v->model.scroll[pane];
+    int k = row * per_row + (col > per_row ? per_row : col);
+    s.pane = pane;
+    s.pos = k > n ? n : k;
+    return s;
+}
+
+const Theme THEME_MAIN = { L"Основной", PANES_TABS, open_, close_, size_, paint_, hit_, drop_, per_row_, rows_, result_rows_ };

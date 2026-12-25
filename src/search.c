@@ -3,6 +3,7 @@
 #include <shellapi.h>
 #include <strsafe.h>
 #include "search.h"
+#include "games.h"
 #include "text.h"
 #include "model.h"
 #include "calc.h"
@@ -92,9 +93,10 @@ static void add_shelf(Search *s, const wchar_t *query, const ItemList *items)
             if (!r)
                 return;
             StringCchCopyW(r->name, ARRAYSIZE(r->name), it->name);
-            StringCchCopyW(r->detail, MAX_PATH, it->source == SRC_STEAM ? L"Steam" : it->path);
+            StringCchCopyW(r->detail, MAX_PATH, it->source == SRC_STEAM ? L"Steam"
+                                                : it->source == SRC_GAME ? games_launcher(it) : it->path);
             StringCchCopyW(r->target, ARRAYSIZE(r->target), it->path);
-            if (it->source != SRC_STEAM)
+            if (items_is_file(it))                /* у игры из лаунчера бывает адрес, а не файл */
                 StringCchCopyW(r->path, MAX_PATH, it->path);
             r->icon = it->icon;
             r->picture = it->picture;

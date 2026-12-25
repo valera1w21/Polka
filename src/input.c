@@ -189,7 +189,15 @@ void input_key(WPARAM vk, LPARAM lp)
        одному нажатию, иначе удержание Ctrl+1 перетаскивает всю колонку. */
     BOOL repeat = (lp & (1L << 30)) != 0;
     BOOL ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
+    if (vk == VK_ESCAPE && drag_cancel())            /* тащили значок — Esc бросает его где был */
+        return;
     app.view.status[0] = 0;
+
+    /* Ctrl+стрелки — переставить выбранный значок среди соседей (свой порядок). */
+    if (ctrl && !app.view.search && vk >= VK_LEFT && vk <= VK_DOWN) {
+        action_shift_selected(vk == VK_LEFT ? -1 : vk == VK_RIGHT ? 1 : 0, vk == VK_UP ? -1 : vk == VK_DOWN ? 1 : 0);
+        return;
+    }
 
     if (ctrl && vk >= '1' && vk <= '3') {
         if (repeat)

@@ -55,7 +55,7 @@ static void append_item_items(HMENU menu, const Item *item)
     CheckMenuRadioItem(menu, ID_MOVE_FIRST, ID_MOVE_FIRST + GROUP_COUNT - 1,
                        (UINT)(ID_MOVE_FIRST + item->group), MF_BYCOMMAND);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    UINT file_only = item->source == SRC_STEAM ? MF_GRAYED : 0;
+    UINT file_only = items_is_file(item) ? 0 : MF_GRAYED;   /* у игры из Steam или Epic адрес, а не файл */
     AppendMenuW(menu, MF_STRING | file_only, ID_ITEM_LOCATE, L"Показать в папке\tF6");
     AppendMenuW(menu, MF_STRING | file_only, ID_ITEM_PROPS, L"Свойства");
     AppendMenuW(menu, MF_STRING, ID_ITEM_REMOVE, L"Убрать с полки\tDel");

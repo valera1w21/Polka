@@ -11,6 +11,8 @@
 #include "classify.h"
 #include "settings.h"
 #include "steam.h"
+#include "games.h"
+#include "order.h"
 #include "text.h"
 #include "fileicon.h"
 
@@ -129,8 +131,11 @@ Item *items_push(ItemList *list)
     }
     Item *item = &list->items[list->count++];
     ZeroMemory(item, sizeof *item);
+    item->order = ORDER_NONE;
     return item;
 }
+
+BOOL items_is_file(const Item *item) { return wcsstr(item->path, L"://") == NULL; }
 
 /* Общая часть для файлов со стола и своих: подпись, значок, тип, группа. */
 static void add_path(ItemList *list, const wchar_t *path, ItemSource source, int pin_group)
@@ -162,6 +167,8 @@ static void add_path(ItemList *list, const wchar_t *path, ItemSource source, int
     item->type = item->steam_id ? TYPE_GAME : type_of(path, attrs, target, &item->shortcut);
     if (item->steam_id)
         item->shortcut = TRUE;
+    if (item->shortcut)                        /* по цели узнаём ту же игру из библиотеки лаунчера (games.c) */
+        StringCchCopyW(item->target, MAX_PATH, target);
     item->own_icon = lstrcmpiW(extension_of(path), L".url") == 0 ? url_has_icon(path)
                                                                : item->type == TYPE_PROGRAM;
     kind_of(path, attrs, item->kind);
@@ -371,12 +378,23 @@ static void drop_hidden_steam(ItemList *list)
     list->count = kept;
 }
 
+/* По группе; внутри группы сначала те, кого пользователь расставил сам (по его
+   порядку), потом остальные по имени. */
 static int compare_items(const void *a, const void *b)
 {
     const Item *x = a, *y = b;
     if (x->group != y->group)
         return x->group - y->group;
-    return StrCmpLogicalW(x->name, y->name);  /* как Проводник: «2» раньше «10» */
+    if (x->order != y->order)
+        return x->order < y->order ? -1 : 1;
+    int by_name = StrCmpLogicalW(x->name, y->name);  /* как Проводник: «2» раньше «10» */
+    return by_name ? by_name : lstrcmpiW(x->path, y->path);   /* одинаковые имена — всегда в одном порядке */
+}
+
+void items_sort(ItemList *list)
+{
+    if (list->count > 1)
+        qsort(list->items, (size_t)list->count, sizeof list->items[0], compare_items);
 }
 
 void items_scan(ItemList *list)
@@ -386,19 +404,21 @@ void items_scan(ItemList *list)
     scan_folder(list, &FOLDERID_PublicDesktop);
     settings_sub_enum(SUB_PINS, add_pin, list);
     steam_scan(list);
-    scan_downloads(list);
     drop_hidden_steam(list);
     drop_steam_duplicates(list);
-    if (list->count > 1)
-        qsort(list->items, (size_t)list->count, sizeof list->items[0], compare_items);
+    games_scan(list);                          /* после стола и Steam: добавляет только то, чего на полке ещё нет */
+    scan_downloads(list);
+    order_apply(list);                         /* кому пользователь назначил своё место */
+    items_sort(list);
 }
 
 static BOOL same_item(const Item *a, const Item *b)
 {
-    return a->icon == b->icon && a->picture == b->picture && a->group == b->group &&
+    return a->icon == b->icon && a->picture == b->picture && a->group == b->group && a->order == b->order &&
            a->source == b->source && a->type == b->type && a->shortcut == b->shortcut &&
            a->own_icon == b->own_icon && a->steam_id == b->steam_id && a->time == b->time &&
-           !wcscmp(a->path, b->path) && !wcscmp(a->name, b->name) && !wcscmp(a->kind, b->kind);
+           !wcscmp(a->path, b->path) && !wcscmp(a->name, b->name) && !wcscmp(a->kind, b->kind) &&
+           !wcscmp(a->target, b->target);
 }
 
 BOOL items_same(const ItemList *a, const ItemList *b)

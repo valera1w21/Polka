@@ -78,6 +78,22 @@ void shelf_replace_items(ItemList *fresh)
     InvalidateRect(app.hwnd, NULL, FALSE);
 }
 
+void shelf_items_resorted(const wchar_t *select)
+{
+    Model *m = &app.view.model;
+    int pane = m->pane, pos = m->pos;
+    app.view.hover = -1;                      /* номера значков сдвинулись */
+    shelf_rebuild();
+    /* В колонках (Классика, DOS) выбор уходит за значком в его новую группу. */
+    const Item *item = shelf_find_item(select);
+    if (item && item->source != SRC_NEW && m->mode == PANES_GROUPS)
+        model_select(m, item->group, 0);
+    if (!model_select_path(m, &app.items, select))
+        model_select(m, pane, pos);
+    model_ensure_visible(m, app.view.theme->per_row(&app.view), app.view.theme->rows(&app.view));
+    InvalidateRect(app.hwnd, NULL, FALSE);
+}
+
 /* ---------- Сообщение внизу полки ---------- */
 
 void shelf_status(const wchar_t *text)
@@ -176,7 +192,9 @@ void shelf_bring_to_front(void)
     HWND w = app.hwnd;
     SetForegroundWindow(w);
     HWND fg = GetForegroundWindow();
-    if (fg == w || !fg || IsHungAppWindow(fg))
+    /* Пока держат кнопку мыши, кто-то что-то тащит (может быть, файл к нам на
+       полку) — в чужую очередь ввода в это время не лезем, чтобы не сбить его. */
+    if (fg == w || !fg || IsHungAppWindow(fg) || app_mouse_held())
         return;
     DWORD theirs = GetWindowThreadProcessId(fg, NULL), mine = GetCurrentThreadId();
     if (theirs && theirs != mine && AttachThreadInput(mine, theirs, TRUE)) {
@@ -189,6 +207,7 @@ void shelf_show(void)
 {
     app.view.hover = -1;
     app.view.status[0] = 0;
+    app.view.drag.active = FALSE;
     model_clear_query(&app.view.model);
     ZeroMemory(app.view.model.scroll, sizeof app.view.model.scroll);
     app.visible = TRUE;
@@ -206,6 +225,8 @@ void shelf_hide(void)
     if (!app.visible)
         return;
     app_trace("hide");
+    drag_cancel();                            /* тащили значок — бросаем его где был */
+    app.view.drag.active = FALSE;
     app.visible = FALSE;
     app.hidden_at = GetTickCount();
     data_shelf_hidden();                      /* полку не видно — и замерять незачем */
@@ -233,13 +254,20 @@ const Item *shelf_find_item(const wchar_t *path)
     return path && path[0] ? items_find(&app.items, path) : NULL;
 }
 
+int shelf_pane_group(int pane)
+{
+    if (pane < 0)
+        return -1;
+    if (app.view.model.mode == PANES_GROUPS)
+        return pane < GROUP_COUNT ? pane : -1;
+    return pane >= TAB_GAMES && pane <= TAB_OTHER ? pane - TAB_GAMES : -1;
+}
+
 int shelf_current_group(void)
 {
-    const Model *m = &app.view.model;
-    if (m->mode == PANES_GROUPS)
-        return m->pane;
-    if (m->pane >= TAB_GAMES && m->pane <= TAB_OTHER)
-        return m->pane - TAB_GAMES;
+    int group = shelf_pane_group(app.view.model.pane);
+    if (group >= 0)
+        return group;
     const Item *it = shelf_selected_item();
     return it ? it->group : GROUP_OTHER;
 }

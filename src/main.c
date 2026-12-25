@@ -27,6 +27,8 @@
 #include "hotkey.h"
 #include "search.h"
 #include "steam.h"
+#include "games.h"
+#include "drop.h"
 #include "fswatch.h"
 #include "update_window.h"
 #include "ui.h"
@@ -75,6 +77,7 @@ void app_apply_prefs(void)
     app.corner_setting = (Corner)pref_get(PREF_CORNER);
     corner_set_dwell(kDelayTicks[pref_get(PREF_CORNER_DELAY)]);
     steam_set_prefer_icon(pref_on(PREF_GAME_PICTURES));
+    games_set_enabled(pref_on(PREF_OTHER_GAMES));
     search_set_options(pref_on(PREF_SEARCH_CALC), pref_on(PREF_SEARCH_WINSET));
     tray_set_quiet(pref_on(PREF_QUIET_GAMES));
 }
@@ -110,6 +113,20 @@ void app_hotkey_apply(void)
     if (!hotkey_is_none(index))
         StringCchCopyW(app.view.hotkey, ARRAYSIZE(app.view.hotkey), hotkey_label(index));
     app.view.hotkey_busy = !ok;
+}
+
+void app_reload_prefs(void)
+{
+    app_apply_prefs();
+    shelf_set_theme((int)pref_get(PREF_THEME));
+    app_hotkey_apply();
+    app_tray_tip();
+    app.desktop_tries = 0;
+    app_desktop_apply();
+    data_search_dirs_changed();
+    data_stats_restart();
+    data_reload_items();
+    settings_page_refresh();
 }
 
 /* ---------- Значки рабочего стола ---------- */
@@ -154,6 +171,8 @@ static void on_corner_timer(void)
         GetWindowRect(app.hwnd, &wr);
         if (app.busy || GetForegroundWindow() == app.hwnd)
             return;
+        if (app_mouse_held())                           /* что-то тащат (может, файл на полку): не прячемся и вперёд не лезем */
+            return;
         if (!PtInRect(&wr, pt)) {                       /* мышь ушла, работают в другом окне — прячем */
             app_trace("timer: not in front and mouse away");
             shelf_hide();
@@ -169,9 +188,11 @@ static void on_corner_timer(void)
 
     BOOL in_zone = corner_hit(app.corner_setting, pt, &mi.rcMonitor);
     BOOL blocked = FALSE;
-    if (in_zone)   /* мышь тащат или игра на весь экран — полку не открывать */
-        blocked = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) || (GetAsyncKeyState(VK_RBUTTON) & 0x8000) ||
-                  fullscreen_app_in_front();
+    /* Кнопка мыши зажата (двигают окно, выделяют) или игра на весь экран — полку не
+       открывать. Исключение: мышью тащат что-то из другой программы — тогда угол
+       открывает полку, чтобы на неё можно было положить файл. */
+    if (in_zone)
+        blocked = (app_mouse_held() && !drop_foreign_drag()) || fullscreen_app_in_front();
     if (corner_tick(&app.corner, in_zone, blocked))
         shelf_show();
 }
@@ -291,7 +312,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
 
-    case WM_MOUSEMOVE:     input_mouse_move(lparam_point(lp)); return 0;
+    case WM_MOUSEMOVE:
+        if (!drag_move(lparam_point(lp)))              /* значок тащат — подсветка под мышью подождёт */
+            input_mouse_move(lparam_point(lp));
+        return 0;
     case WM_MOUSELEAVE:
         if (app.view.hover >= 0) {
             app.view.hover = -1;
@@ -299,12 +323,21 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_MOUSEACTIVATE: return input_mouse_activate();
-    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDOWN:   input_button_down(); drag_press(lparam_point(lp)); return 0;
     case WM_RBUTTONDOWN:   input_button_down(); return 0;
-    case WM_LBUTTONUP:     if (input_click_counts()) input_click(lparam_point(lp), FALSE); return 0;
+    case WM_LBUTTONUP:
+        if (drag_release(lparam_point(lp)))            /* значок перетащили — это не щелчок */
+            return 0;
+        if (input_click_counts())
+            input_click(lparam_point(lp), FALSE);
+        return 0;
+    case WM_CAPTURECHANGED: if ((HWND)lp != hwnd) drag_cancel(); return 0;   /* мышь отобрали посреди перетаскивания */
     case WM_LBUTTONDBLCLK: if (input_click_counts()) input_click(lparam_point(lp), TRUE); return 0;
     case WM_RBUTTONUP:     if (input_click_counts()) menu_context(lparam_point(lp)); return 0;
-    case WM_MOUSEWHEEL:    input_wheel(lparam_point(lp), GET_WHEEL_DELTA_WPARAM(wp)); return 0;
+    case WM_MOUSEWHEEL:
+        input_wheel(lparam_point(lp), GET_WHEEL_DELTA_WPARAM(wp));
+        drag_refresh();                                /* крутят колесо, пока тащат значок, — метка переезжает */
+        return 0;
 
     case WM_KEYDOWN:       input_key(wp, lp); return 0;
     case WM_CHAR:          input_char((wchar_t)wp); return 0;
@@ -346,6 +379,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
 
     case WM_DESTROY:
+        drag_stop();                                   /* пока окно ещё есть */
         UnregisterHotKey(hwnd, HOTKEY_ID);
         KillTimer(hwnd, TIMER_CORNER);
         KillTimer(hwnd, TIMER_DESKTOP);
@@ -486,6 +520,7 @@ static BOOL start_up(HINSTANCE inst, BOOL updated)
     }
     init_view();
     data_start();                     /* значки и программы читаются в фоне — к первому открытию будут готовы */
+    drag_start();                     /* на полку можно тащить файлы из Проводника */
 
     g_msg_taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
     app_hotkey_apply();

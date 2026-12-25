@@ -21,6 +21,7 @@ typedef enum {
     PREF_SEARCH_WINSET,   /* раздел «Настройки Windows» в поиске */
     PREF_UPDATE_AUTO,     /* проверять обновления самой */
     PREF_WELCOMED,        /* приветствие у часов уже показали */
+    PREF_OTHER_GAMES,     /* показывать игры из Epic, GOG, Ubisoft и Riot (games.h) */
     PREF_COUNT
 } Pref;
 
@@ -33,6 +34,8 @@ BOOL  pref_on(Pref p);               /* для настроек «да/нет» 
 void  pref_set(Pref p, DWORD value);
 void  pref_toggle(Pref p);
 DWORD pref_step(Pref p, int step);   /* следующий (+1) или прошлый (−1) вариант по кругу; вернёт новый */
+const wchar_t *pref_name(Pref p);    /* имя в реестре; оно же — в файле сохранённой полки (backup.h) */
+DWORD pref_count(Pref p);            /* сколько у настройки вариантов */
 
 /* Настройки-строки. Пусто — не задано. */
 typedef enum {
@@ -45,3 +48,4 @@ typedef enum {
 
 BOOL pref_text(TextPref p, wchar_t *out, DWORD cap);   /* FALSE — не задано */
 void pref_set_text(TextPref p, const wchar_t *text);  /* NULL или «» — забыть */
+const wchar_t *pref_text_name(TextPref p);

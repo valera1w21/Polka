@@ -9,6 +9,7 @@
 #include "groups.h"
 #include "picture.h"
 #include "settings.h"
+#include "filetext.h"
 
 #define ICON_PX     96    /* грузим вдвое крупнее, чем рисуем, — чётко и на экранах с масштабом 150–200% */
 #define SHARP_MIN   64    /* значок меньше 64 точек растянутым выглядит мылом */
@@ -68,23 +69,9 @@ BOOL steam_is_tool(const char *name, unsigned appid)
     return FALSE;
 }
 
-static char *read_text(const wchar_t *path)
-{
-    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
-                           OPEN_EXISTING, 0, NULL);
-    if (f == INVALID_HANDLE_VALUE)
-        return NULL;
-    DWORD size = GetFileSize(f, NULL), got = 0;
-    char *buf = (size != INVALID_FILE_SIZE && size < (4u << 20)) ? malloc(size + 1) : NULL;
-    if (buf && ReadFile(f, buf, size, &got, NULL))
-        buf[got] = 0;
-    else {
-        free(buf);
-        buf = NULL;
-    }
-    CloseHandle(f);
-    return buf;
-}
+#define STEAM_FILE_MAX (4u << 20)   /* записи Steam — килобайты; 4 МБ — с большим запасом */
+
+static char *read_text(const wchar_t *path) { return filetext_read(path, STEAM_FILE_MAX, NULL); }
 
 static BOOL steam_root(wchar_t *out, size_t cap)
 {

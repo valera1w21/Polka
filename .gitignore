@@ -8,3 +8,5 @@ polka-trace.txt
 *.pem
 __pycache__/
 *.pyc
+dragsrc-log.txt
+*.polka
