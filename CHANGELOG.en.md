@@ -6,10 +6,12 @@ Every version of Polka, newest first. If Polka is already installed there is
 nothing to download: it will offer the update itself. To start from scratch —
 [download Polka.exe](https://github.com/valera1w21/Polka/releases/latest/download/Polka.exe).
 
-Polka spoke only Russian before 1.4.0. Buttons and menu items of older versions
+Polka spoke only Russian before 1.3.7. Buttons and menu items of older versions
 are called here the way they are called in English now.
 
-## 1.4.0 — Polka in English
+## 1.3.7 — Polka in English
+
+*December 26, 2026*
 
 - **English language.** Everything Polka says now exists in English too: the
   shelf in all three views, the search, the menus, the settings, the update

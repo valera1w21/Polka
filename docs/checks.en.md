@@ -41,7 +41,7 @@ pair that is no longer in the code; a translation whose inserts (a file name, a
 number) are different or stand in a different order; a character that the font
 of the DOS view lacks. There are 263 texts now, and each has a pair.
 
-## Before 1.4.0: the English language
+## Before 1.3.7: the English language
 
 - A build with the extended set of compiler warnings — no remarks; cppcheck on
   the changed files — none either.
@@ -131,8 +131,9 @@ update”, version 1.3.4 answered: “You have the latest version”.
   byte. How to repeat it — in the note
   [“How the code works”](code.en.md#verify-a-release).
 
-Releases 1.3.5 and 1.3.6 were checked the same way: the signatures match, and
-a build from the sources is the same as the published file, byte for byte.
+Releases 1.3.5, 1.3.6 and 1.3.7 were checked the same way: the signatures
+match, and a build from the sources is the same as the published file, byte
+for byte.
 
 ## What Wine cannot check
 

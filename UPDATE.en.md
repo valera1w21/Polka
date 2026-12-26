@@ -72,7 +72,7 @@ own between two lists.
 
 Without the bars everybody sees the text as it is. If only one half is
 written, everybody sees that half: someone else’s language is better than an
-empty window. Polkas older than 1.4.0 know nothing about the bars and show both
+empty window. Polkas older than 1.3.7 know nothing about the bars and show both
 halves one after the other.
 
 ## How Polka tells about an update
