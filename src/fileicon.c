@@ -11,11 +11,11 @@ int fileicon_by_type(const wchar_t *path, DWORD attrs)
                ? info.iIcon : -1;
 }
 
-int fileicon_of(const wchar_t *path)
+int fileicon_of(const wchar_t *path, BOOL folder)
 {
     const wchar_t *dot = wcsrchr(path, L'.');
-    if (dot && (!lstrcmpiW(dot, L".lnk") || !lstrcmpiW(dot, L".url")))
-        return fileicon_by_type(path, FILE_ATTRIBUTE_NORMAL);
+    if (folder || !dot || lstrcmpiW(dot, L".exe") != 0)
+        return fileicon_by_type(path, folder ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL);
     SHFILEINFOW info = { 0 };
     return SHGetFileInfoW(path, 0, &info, sizeof info, SHGFI_SYSICONINDEX) ? info.iIcon : -1;
 }

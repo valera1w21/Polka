@@ -89,7 +89,7 @@ static void copy_text(const wchar_t *text)
    остальное (программа, файл, настройка Windows) — через ShellExecute. */
 void action_open_row(const Row *row)
 {
-    wchar_t target[MAX_PATH * 2], msg[160];
+    wchar_t target[MAX_PATH * 2], folder[MAX_PATH] = L"", msg[160];
     if (!row)
         return;
     switch (row->kind) {
@@ -105,8 +105,13 @@ void action_open_row(const Row *row)
         return;
     default:
         StringCchCopyW(target, ARRAYSIZE(target), row->target);
+        /* Найденный файл — как двойной щелчок в Проводнике: программа стартует
+           «в своей папке», иначе не находит свои файлы рядом (как и значок полки). */
+        if (row->kind == ROW_FILE && SUCCEEDED(StringCchCopyW(folder, MAX_PATH, row->target)))
+            PathRemoveFileSpecW(folder);
+        app_trace("open row %ls (in %ls)", target, folder);
         shelf_hide();
-        ShellExecuteW(NULL, NULL, target, NULL, NULL, SW_SHOWNORMAL);
+        ShellExecuteW(NULL, NULL, target, NULL, folder[0] ? folder : NULL, SW_SHOWNORMAL);
         return;
     }
 }
@@ -292,17 +297,25 @@ void action_reset_order(void)
 
 /* ---------- Настройки, которые меняют полку ---------- */
 
+/* Чьё окно «выбрать файл»: если открыты настройки — их (оттуда и спросили; когда
+   окно выбора закроется, клавиатура вернётся туда же), иначе — полки. */
+static HWND dialog_owner(void)
+{
+    HWND settings = settings_window_hwnd();
+    return settings ? settings : app.hwnd;
+}
+
 void action_choose_classic_icons(void)
 {
     wchar_t path[MAX_PATH];
     shelf_hide();
     app.busy = TRUE;
-    BOOL picked = pick_file(app.hwnd, L"Файл со значками для вида «Классика» (например, shell32.dll от Windows 98)",
+    BOOL picked = pick_file(dialog_owner(), L"Файл со значками для вида «Классика» (например, shell32.dll от Windows 98)",
                             L"Файлы со значками (*.dll, *.mun, *.exe, *.icl)\0*.dll;*.mun;*.exe;*.icl\0Все файлы\0*.*\0",
                             FALSE, path);
     if (picked && ExtractIconExW(path, -1, NULL, NULL, 0) < 30) {
         /* В Windows 10/11 у shell32.dll значков нет — они в SystemResources\shell32.dll.mun. */
-        MessageBoxW(NULL, L"В этом файле нет нужных значков.\n\n"
+        MessageBoxW(dialog_owner(), L"В этом файле нет нужных значков.\n\n"
                     L"В Windows 10 и 11 значки shell32 лежат не в самом shell32.dll, а в\n"
                     L"C:\\Windows\\SystemResources\\shell32.dll.mun (но они уже современные).\n"
                     L"Значки Windows 95 — в shell32.dll от самой Windows 95 или 98.",
@@ -326,7 +339,7 @@ void action_add_search_dir(void)
 {
     wchar_t path[MAX_PATH], msg[MAX_PATH + 64];
     app.busy = TRUE;
-    BOOL picked = pick_folder(app.hwnd, L"Где ещё искать файлы", path);
+    BOOL picked = pick_folder(dialog_owner(), L"Где ещё искать файлы", path);
     app.busy = FALSE;
     if (!picked)
         return;

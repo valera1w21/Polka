@@ -4,7 +4,7 @@
 #pragma once
 
 #ifndef POLKA_VERSION_STR
-#define POLKA_VERSION_STR "1.3.3"
+#define POLKA_VERSION_STR "1.3.4"
 #endif
 
 #define POLKA_VERSION L"" POLKA_VERSION_STR

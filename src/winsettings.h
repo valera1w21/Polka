@@ -6,10 +6,15 @@
 typedef struct {
     const wchar_t *name;     /* как показать: «Звук» */
     const wchar_t *words;    /* по чему ещё искать: «громкость динамики sound volume» */
-    const wchar_t *target;   /* что запустить: «ms-settings:sound», «devmgmt.msc» */
+    const wchar_t *target;   /* что открыть: «ms-settings:sound», «devmgmt.msc», «taskmgr» */
 } WinSetting;
 
 const WinSetting *winsettings_all(int *count);
+
+/* Что на самом деле запустить для такого target: адрес «Параметров» — как есть,
+   файл Windows — полным путём («C:\Windows\System32\devmgmt.msc»), чтобы не
+   запустился чужой файл с таким же именем из другой папки. Диск не читает. */
+void winsettings_launch(const wchar_t *target, wchar_t *out, size_t cap);
 
 /* Значок настройки с таким номером (в системном списке значков): у страниц
    «Параметров» — их окно, у остального — сама программа из System32 (mmc.exe,

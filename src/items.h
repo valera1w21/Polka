@@ -32,6 +32,9 @@ typedef struct {
                                   а не общий; у игры из Steam без картинки — FALSE */
     unsigned   steam_id;       /* номер игры Steam (и у ярлыка .url на игру Steam), иначе 0 */
     ULONGLONG  time;           /* SRC_NEW: когда появился в Загрузках (FILETIME) — новые первыми */
+    BOOL       removed;        /* убран с полки (Del). Бывает только пока идёт перечитывание:
+                                  убранный значок стоит в списке, чтобы та же игра из другого
+                                  источника не появилась вместо него; наружу такие не выходят */
 } Item;
 
 typedef struct {
@@ -49,6 +52,13 @@ BOOL  items_same(const ItemList *a, const ItemList *b);                 /* ни�
 const Item *items_find(const ItemList *list, const wchar_t *path);      /* значок с таким путём или NULL */
 Item *items_push(ItemList *list);   /* новый пустой элемент в конце (для steam.c и games.c) */
 BOOL  items_is_file(const Item *item);   /* путь — файл или папка на диске, а не адрес вроде steam://… */
+
+/* Два шага перечитывания, отдельно — для проверок (только память).
+   Одна игра Steam из двух источников (ярлык на столе и библиотека) — один значок,
+   из библиотеки. Если хоть один из двух убран с полки — убрана вся игра: иначе на
+   месте убранного значка тут же появлялся бы второй. */
+void  items_merge_steam(ItemList *list);
+void  items_drop_removed(ItemList *list);    /* выбросить убранные: дальше они не нужны */
 
 /* Первый значок группы и сколько их (список отсортирован по группам). */
 int   items_group_start(const ItemList *list, int group, int *count);

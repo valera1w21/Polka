@@ -70,6 +70,25 @@ const WinSetting *winsettings_all(int *count)
     return kSettings;
 }
 
+/* ---------- Что запустить ---------- */
+
+void winsettings_launch(const wchar_t *target, wchar_t *out, size_t cap)
+{
+    wchar_t dir[MAX_PATH] = L"";
+    if (wcschr(target, L':')) {                      /* адрес: ms-settings:…, windowsdefender: */
+        StringCchCopyW(out, cap, target);
+        return;
+    }
+    /* Остальное — файлы самой Windows, и запускаем их полным путём. Короткое имя
+       («services.msc») Windows искала бы ещё и в текущей папке, и в папках из PATH —
+       и открыла бы чужой файл с таким именем, окажись он там (скажем, в Загрузках). */
+    if (!lstrcmpiW(target, L"regedit"))              /* он один лежит не в System32, а в самой папке Windows */
+        GetWindowsDirectoryW(dir, MAX_PATH);
+    else
+        GetSystemDirectoryW(dir, MAX_PATH);
+    StringCchPrintfW(out, cap, wcschr(target, L'.') ? L"%s\\%s" : L"%s\\%s.exe", dir, target);
+}
+
 /* ---------- Значки ---------- */
 
 static int g_icon[sizeof kSettings / sizeof kSettings[0]];
@@ -89,11 +108,8 @@ static void program_for(const wchar_t *target, wchar_t *exe)
         StringCchPrintfW(exe, MAX_PATH, L"%s\\SecurityHealthSystray.exe", sys);
     else if (wcsstr(target, L".cpl") || !lstrcmpiW(target, L"control"))
         StringCchPrintfW(exe, MAX_PATH, L"%s\\control.exe", sys);
-    else {
-        StringCchPrintfW(exe, MAX_PATH, L"%s\\%s.exe", sys, target);
-        if (GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES)    /* regedit.exe лежит в самой папке Windows */
-            StringCchPrintfW(exe, MAX_PATH, L"%s\\%s.exe", win, target);
-    }
+    else
+        winsettings_launch(target, exe, MAX_PATH);   /* сама программа: taskmgr.exe, regedit.exe */
 }
 
 void winsettings_load_icons(void)

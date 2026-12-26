@@ -32,7 +32,7 @@ failed=0
 for t in test/test_*.c; do
     name=$(basename "$t" .c)
     echo "== $name"
-    $Z cc -target x86_64-windows-gnu -std=c11 -O1 -Wall -Wextra -DUNICODE -D_UNICODE \
+    $Z cc -target x86_64-windows-gnu -std=c11 -O1 -fstack-protector-strong -Wall -Wextra -DUNICODE -D_UNICODE \
         -o "build/test/$name.exe" "$t" "${LIB[@]}" build/test/app.res \
         -lshell32 -lshlwapi -lole32 -luuid -lcomctl32 -lcomdlg32 -lwindowscodecs -ladvapi32 -lgdi32 -luser32 -lkernel32
     out=$("${RUN[@]}" "build/test/$name.exe" 2>&1 | tr -d '\r') || true

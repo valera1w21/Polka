@@ -91,6 +91,20 @@ int main(void)
     CHECK(steam_vdf_value(trick, "name", v, 64) && !strcmp(v, "Real"), "vdf: value that looks like key is skipped");
     CHECK(steam_is_tool("Proton 9.0", 2805730) && steam_is_tool("Steamworks Common Redistributables", 228980) && !steam_is_tool("Deadlock", 1422450), "steam tools filtered");
 
+    /* название игры: обычное, русское и длиннее подписи (раньше такое оставалось без конца строки) */
+    struct { wchar_t name[128]; wchar_t next[8]; } label;
+    char long_name[256];
+    memset(long_name, 'A', 200);
+    long_name[200] = 0;
+    memset(&label, 0, sizeof label);
+    lstrcpyW(label.next, L"STEAM");
+    steam_game_name("Deadlock", label.name, 128);
+    CHECK(!lstrcmpW(label.name, L"Deadlock"), "game name: plain");
+    steam_game_name("\xD0\x92\xD0\xB5\xD0\xB4\xD1\x8C\xD0\xBC\xD0\xB0\xD0\xBA 3", label.name, 128);
+    CHECK(!lstrcmpW(label.name, L"Ведьмак 3"), "game name: Russian");
+    steam_game_name(long_name, label.name, 128);
+    CHECK(lstrlenW(label.name) == 127 && !lstrcmpW(label.next, L"STEAM"), "game name: too long is cut and still ends");
+
     printf(failed ? "FAILED: %d\n" : "ALL OK\n", failed);
     return failed;
 }

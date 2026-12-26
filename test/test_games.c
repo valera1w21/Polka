@@ -154,11 +154,63 @@ static void test_listed(void)
     items_free(&l);
 }
 
+/* Убрал игру с полки (Del) — она не должна тут же появиться снова из другого
+   источника: у игры их бывает два (ярлык на столе и библиотека лаунчера). */
+static void test_removed(void)
+{
+    ItemList l = {0};
+    GameFound g;
+    games_epic_parse(kFortnite, &g);
+
+    /* Steam: ярлык на столе и игра из библиотеки — один значок, из библиотеки. */
+    Item *link = add(&l, L"Deadlock", SRC_DESKTOP, TYPE_GAME, L"steam://rungameid/1422450");
+    link->steam_id = 1422450;
+    Item *game = add(&l, L"Deadlock", SRC_STEAM, TYPE_GAME, L"");
+    lstrcpyW(game->path, L"steam://rungameid/1422450");
+    game->steam_id = 1422450;
+    items_merge_steam(&l);
+    items_drop_removed(&l);
+    CHECK(l.count == 1 && l.items[0].source == SRC_STEAM, "steam: shortcut and library game make one icon");
+
+    /* Убрали игру из библиотеки: ярлык со стола её место не занимает. */
+    l.count = 0;
+    link = add(&l, L"Deadlock", SRC_DESKTOP, TYPE_GAME, L"steam://rungameid/1422450");
+    link->steam_id = 1422450;
+    game = add(&l, L"Deadlock", SRC_STEAM, TYPE_GAME, L"");
+    game->steam_id = 1422450;
+    game->removed = TRUE;
+    items_merge_steam(&l);
+    items_drop_removed(&l);
+    CHECK(l.count == 0, "steam: the library game is removed - its desktop shortcut does not come back instead");
+
+    /* Убрали ярлык: игра из библиотеки на его месте не появляется. */
+    l.count = 0;
+    link = add(&l, L"Deadlock", SRC_DESKTOP, TYPE_GAME, L"steam://rungameid/1422450");
+    link->steam_id = 1422450;
+    link->removed = TRUE;
+    game = add(&l, L"Deadlock", SRC_STEAM, TYPE_GAME, L"");
+    game->steam_id = 1422450;
+    add(&l, L"Portal 2", SRC_STEAM, TYPE_GAME, L"")->steam_id = 620;
+    items_merge_steam(&l);
+    items_drop_removed(&l);
+    CHECK(l.count == 1 && l.items[0].steam_id == 620, "steam: the shortcut is removed - the game is removed, other games stay");
+
+    /* Другие лаунчеры: убранный ярлык всё ещё «занимает место» своей игры. */
+    l.count = 0;
+    link = add(&l, L"Fortnite", SRC_DESKTOP, TYPE_LINK, L"com.epicgames.launcher://apps/Fortnite?action=launch&silent=true");
+    link->removed = TRUE;
+    CHECK(games_listed(&l, &g), "epic: a removed shortcut still stands for its game - the game is not added instead");
+    items_drop_removed(&l);
+    CHECK(l.count == 0, "and the removed shortcut itself never reaches the shelf");
+    items_free(&l);
+}
+
 int main(void)
 {
     test_json();
     test_epic();
     test_listed();
+    test_removed();
     printf(failed ? "FAILED: %d\n" : "ALL OK\n", failed);
     return failed;
 }

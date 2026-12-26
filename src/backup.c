@@ -24,7 +24,11 @@
 /* Что попадает в файл кроме настроек-чисел. Служебное (уже показанное
    приветствие, какую версию пропустить) с собой не берём. */
 static const Pref kNotSaved[] = { PREF_WELCOMED };
-static const TextPref kTexts[] = { TEXT_CLASSIC_ICONS, TEXT_GLAZOK };
+static const TextPref kTexts[] = { TEXT_CLASSIC_ICONS };
+/* Путь к «Глазку» — это «какую программу запустить по кнопке „Посмотреть всё“».
+   Из файла такое не берём: файл мог прислать кто угодно. Полка 1.3.4 этот путь
+   сохраняла — такую строку в старом файле молча пропускаем, это не ошибка. */
+static const TextPref kNeverLoaded[] = { TEXT_GLAZOK };
 
 typedef enum {
     SEC_NONE, SEC_SETTINGS, SEC_TEXTS, SEC_GROUPS, SEC_PINS, SEC_HIDDEN, SEC_FOLDERS, SEC_RECENT,
@@ -447,6 +451,9 @@ static void apply_text(In *in, const Entry *e)
             in->report.settings++;
             return;
         }
+    for (size_t i = 0; i < ARRAYSIZE(kNeverLoaded); i++)
+        if (!lstrcmpiW(e->name, pref_text_name(kNeverLoaded[i])))
+            return;                               /* знакомое, но из файла не берётся */
     in->report.skipped++;
 }
 

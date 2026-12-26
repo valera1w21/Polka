@@ -87,7 +87,14 @@ static ItemType type_of(const wchar_t *path, DWORD attrs, const wchar_t *target,
     if (lstrcmpiW(ext, L".lnk") == 0) {
         if (!target[0])
             return TYPE_PROGRAM;               /* ярлык на «Этот компьютер» и т.п. */
-        DWORD ta = GetFileAttributesW(target);
+        /* Куда ведёт ярлык, проверяем только на своих дисках. Проверка файла на
+           чужом компьютере в сети («\\сервер\…») отдаёт ему имя пользователя Windows,
+           а если он не отвечает — ещё и долго ждёт. Про такой ярлык судим по имени:
+           без расширения — скорее всего папка. */
+        BOOL remote = (target[0] == L'\\' && target[1] == L'\\') || PathIsNetworkPathW(target);
+        if (remote && !*extension_of(target))
+            return TYPE_FOLDER;
+        DWORD ta = remote ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(target);
         if (ta != INVALID_FILE_ATTRIBUTES && (ta & FILE_ATTRIBUTE_DIRECTORY))
             return TYPE_FOLDER;
         return is_program_ext(extension_of(target)) ? TYPE_PROGRAM : TYPE_DOCUMENT;
@@ -145,20 +152,27 @@ static void add_path(ItemList *list, const wchar_t *path, ItemSource source, int
     DWORD attrs = GetFileAttributesW(path);
     Item *item;
 
-    if (attrs == INVALID_FILE_ATTRIBUTES || settings_sub_get(SUB_HIDDEN, path, 0))
+    if (attrs == INVALID_FILE_ATTRIBUTES)
         return;
     if (!(item = items_push(list)))
         return;
     StringCchCopyW(item->path, MAX_PATH, path);
     item->source = source;
+    /* Убранный с полки (Del) значок в список всё равно попадает — до конца
+       перечитывания: по нему видно, что эту игру убрали, и её же из библиотеки
+       лаунчера добавлять не надо (items_merge_steam, games.c). */
+    item->removed = settings_sub_get(SUB_HIDDEN, path, 0) != 0;
 
     ZeroMemory(&info, sizeof info);
-    if (SHGetFileInfoW(path, 0, &info, sizeof info, SHGFI_DISPLAYNAME | SHGFI_SYSICONINDEX)) {
+    if (!item->removed && SHGetFileInfoW(path, 0, &info, sizeof info, SHGFI_DISPLAYNAME | SHGFI_SYSICONINDEX)) {
         StringCchCopyW(item->name, 128, info.szDisplayName);
         item->icon = info.iIcon;
     } else {
         const wchar_t *slash = wcsrchr(path, L'\\');
         StringCchCopyW(item->name, 128, slash ? slash + 1 : path);
+        /* Убранному значок не нужен, а имя — как показал бы Проводник: ярлык без «.lnk». */
+        if (item->removed && (!lstrcmpiW(extension_of(item->name), L".lnk") || !lstrcmpiW(extension_of(item->name), L".url")))
+            PathRemoveExtensionW(item->name);
     }
     text_strip_bidi(item->name);
 
@@ -169,8 +183,8 @@ static void add_path(ItemList *list, const wchar_t *path, ItemSource source, int
         item->shortcut = TRUE;
     if (item->shortcut)                        /* по цели узнаём ту же игру из библиотеки лаунчера (games.c) */
         StringCchCopyW(item->target, MAX_PATH, target);
-    item->own_icon = lstrcmpiW(extension_of(path), L".url") == 0 ? url_has_icon(path)
-                                                               : item->type == TYPE_PROGRAM;
+    item->own_icon = item->removed ? FALSE
+                   : lstrcmpiW(extension_of(path), L".url") == 0 ? url_has_icon(path) : item->type == TYPE_PROGRAM;
     kind_of(path, attrs, item->kind);
     if (item->steam_id)
         StringCchCopyW(item->kind, 8, L"STEAM");
@@ -335,7 +349,8 @@ static void scan_downloads(ItemList *list)
 static void add_pin(const wchar_t *path, DWORD group, void *ctx)
 {
     ItemList *list = ctx;
-    if (!items_find(list, path))             /* уже лежит на рабочем столе — второй раз не нужен */
+    const Item *there = items_find(list, path);
+    if (!there || there->removed)            /* уже лежит на рабочем столе — второй раз не нужен */
         add_path(list, path, SRC_PIN, (int)group);
 }
 
@@ -349,13 +364,18 @@ static Item *library_game(ItemList *list, unsigned steam_id)
 
 /* Ярлык игры на столе (steam://rungameid/N) и та же игра из библиотеки Steam —
    оставляем одну, из библиотеки. Но если у неё нет картинки, а у ярлыка есть
-   свой значок, — забираем значок ярлыка. */
-static void drop_steam_duplicates(ItemList *list)
+   свой значок, — забираем значок ярлыка. А если ярлык убран с полки — убрана
+   и игра: убирали-то игру, а не один из двух её значков. */
+void items_merge_steam(ItemList *list)
 {
     for (int i = 0; i < list->count; i++) {
         const Item *it = &list->items[i];
         Item *game = (it->source != SRC_STEAM && it->steam_id) ? library_game(list, it->steam_id) : NULL;
-        if (game && !game->picture && !game->own_icon && it->own_icon) {
+        if (!game)
+            continue;
+        if (it->removed) {
+            game->removed = TRUE;
+        } else if (!game->picture && !game->own_icon && it->own_icon) {
             game->icon = it->icon;
             game->own_icon = TRUE;
         }
@@ -369,11 +389,19 @@ static void drop_steam_duplicates(ItemList *list)
     list->count = kept;
 }
 
-static void drop_hidden_steam(ItemList *list)
+/* Игры Steam, убранные с полки: помечаем, а не выбрасываем — см. Item.removed. */
+static void mark_removed_steam(ItemList *list)
+{
+    for (int i = 0; i < list->count; i++)
+        if (list->items[i].source == SRC_STEAM && settings_sub_get(SUB_HIDDEN, list->items[i].path, 0))
+            list->items[i].removed = TRUE;
+}
+
+void items_drop_removed(ItemList *list)
 {
     int kept = 0;
     for (int i = 0; i < list->count; i++)
-        if (list->items[i].source != SRC_STEAM || !settings_sub_get(SUB_HIDDEN, list->items[i].path, 0))
+        if (!list->items[i].removed)
             list->items[kept++] = list->items[i];
     list->count = kept;
 }
@@ -404,9 +432,10 @@ void items_scan(ItemList *list)
     scan_folder(list, &FOLDERID_PublicDesktop);
     settings_sub_enum(SUB_PINS, add_pin, list);
     steam_scan(list);
-    drop_hidden_steam(list);
-    drop_steam_duplicates(list);
+    mark_removed_steam(list);
+    items_merge_steam(list);
     games_scan(list);                          /* после стола и Steam: добавляет только то, чего на полке ещё нет */
+    items_drop_removed(list);                  /* убранное своё дело сделало: вместо него ничего не появилось */
     scan_downloads(list);
     order_apply(list);                         /* кому пользователь назначил своё место */
     items_sort(list);

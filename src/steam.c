@@ -200,6 +200,11 @@ static int library_folders(const wchar_t *root, wchar_t libs[][MAX_PATH], int ca
         if (!steam_vdf_value(p, "path", value, MAX_PATH) ||
             !MultiByteToWideChar(CP_UTF8, 0, value, -1, wide, MAX_PATH))
             continue;
+        /* Библиотеку на чужом компьютере в сети («\\сервер\…») не читаем: такое
+           обращение отдаёт серверу имя пользователя Windows. Сетевой диск с буквой
+           (Z:\…), который подключил сам хозяин, — читаем. */
+        if (wide[0] == L'\\' && wide[1] == L'\\')
+            continue;
         BOOL dup = FALSE;
         for (int i = 0; i < n; i++)
             dup |= lstrcmpiW(libs[i], wide) == 0;
@@ -218,6 +223,20 @@ static BOOL already_listed(const ItemList *list, unsigned appid)
     return FALSE;
 }
 
+void steam_game_name(const char *utf8, wchar_t *out, size_t cap)
+{
+    wchar_t wide[256];
+    /* Сначала — в место с запасом, потом — сколько влезет в подпись. Напрямую
+       нельзя: если название длиннее подписи, Windows заполняет её до краёв и не
+       ставит в конце ноль — строка остаётся без конца. */
+    if (!cap)
+        return;
+    out[0] = 0;
+    if (lstrlenA(utf8) < (int)ARRAYSIZE(wide) &&       /* знаков не больше, чем байтов, — влезет */
+        MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wide, ARRAYSIZE(wide)))
+        StringCchCopyW(out, cap, wide);                /* длинное название обрезается */
+}
+
 static void add_game(ItemList *list, const wchar_t *root, int steam_icon, BOOL prefer_icon, const char *text)
 {
     char id_s[16], name_s[256], flags_s[16];
@@ -234,7 +253,7 @@ static void add_game(ItemList *list, const wchar_t *root, int steam_icon, BOOL p
     if (!item)
         return;
     StringCchPrintfW(item->path, MAX_PATH, L"steam://rungameid/%u", appid);
-    MultiByteToWideChar(CP_UTF8, 0, name_s, -1, item->name, 128);
+    steam_game_name(name_s, item->name, ARRAYSIZE(item->name));
     StringCchCopyW(item->kind, 8, L"STEAM");
     item->source = SRC_STEAM;
     item->type = TYPE_GAME;

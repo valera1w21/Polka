@@ -13,6 +13,7 @@
 #define WALK_TIME_LIMIT_MS   2500     /* свой обход папок — не дольше 2,5 секунды */
 #define WALK_MAX_ENTRIES     200000   /* и не больше стольких имён */
 #define WALK_MAX_FOUND       24       /* остальное место — индексу Windows */
+#define WALK_HITS_MAX        (WALK_MAX_FOUND * 4)   /* находим с запасом, лучшее выберем сортировкой */
 
 typedef struct {
     wchar_t path[MAX_PATH];
@@ -125,7 +126,7 @@ static BOOL skip_dir(const WIN32_FIND_DATAW *fd)
 
 static BOOL walk_over(const Walk *w)
 {
-    return w->count >= WALK_MAX_FOUND * 4 || w->seen >= WALK_MAX_ENTRIES ||
+    return w->count >= WALK_HITS_MAX || w->seen >= WALK_MAX_ENTRIES ||
            GetTickCount() - w->started >= WALK_TIME_LIMIT_MS;
 }
 
@@ -153,8 +154,11 @@ static void walk(Walk *w, const wchar_t *dir, int depth)
         BOOL is_dir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
         if (FAILED(StringCchPrintfW(full, MAX_PATH, L"%s\\%s", dir, fd.cFileName)))
             continue;
-        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) && filesearch_name_matches(fd.cFileName, w->query) &&
-            !known(w, full)) {
+        /* Место проверяем здесь же, а не только в условии цикла: во вложенную папку
+           заходим, не дожидаясь его, а первой в ней может оказаться не «.», а сразу
+           подходящее имя (так бывает на сетевых и «облачных» дисках). */
+        if (w->count < WALK_HITS_MAX && !(fd.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) &&
+            filesearch_name_matches(fd.cFileName, w->query) && !known(w, full)) {
             Hit *hit = &w->hits[w->count++];
             StringCchCopyW(hit->file.path, MAX_PATH, full);
             StringCchCopyW(hit->file.name, 128, fd.cFileName);
@@ -177,18 +181,38 @@ static int compare_hits(const void *a, const void *b)
     return y->written > x->written ? 1 : y->written < x->written ? -1 : 0;
 }
 
+/* Лучшее из найденного — в out, не больше cap штук. */
+static int best_hits(Walk *w, FoundFile *out, int cap)
+{
+    int n = 0;
+    qsort(w->hits, (size_t)w->count, sizeof(Hit), compare_hits);
+    for (int i = 0; i < w->count && n < cap; i++)
+        out[n++] = w->hits[i].file;
+    return n;
+}
+
+int filesearch_walk_dir(const wchar_t *dir, int depth, const wchar_t *query, FoundFile *out, int cap)
+{
+    Walk w = { query, calloc(WALK_HITS_MAX, sizeof(Hit)), 0, GetTickCount(), 0 };
+    int n = 0;
+    if (w.hits) {
+        walk(&w, dir, depth);
+        n = best_hits(&w, out, cap);
+        free(w.hits);
+    }
+    return n;
+}
+
 /* Обход своих мест: сначала Загрузки, потом Рабочий стол, Документы, твои папки.
    Порядок мест важен — если время кончится, самое нужное уже просмотрено. */
 static void walk_places(const Job *job, FileResults *res)
 {
-    Walk w = { job->query, calloc(WALK_MAX_FOUND * 4, sizeof(Hit)), 0, GetTickCount(), 0 };
+    Walk w = { job->query, calloc(WALK_HITS_MAX, sizeof(Hit)), 0, GetTickCount(), 0 };
     if (!w.hits)
         return;
     for (int i = 0; i < job->place_count && !walk_over(&w); i++)
         walk(&w, job->places[i].path, job->places[i].depth);
-    qsort(w.hits, (size_t)w.count, sizeof(Hit), compare_hits);
-    for (int i = 0; i < w.count && res->count < WALK_MAX_FOUND; i++)
-        res->files[res->count++] = w.hits[i].file;
+    res->count = best_hits(&w, res->files, WALK_MAX_FOUND);
     free(w.hits);
 }
 
@@ -247,7 +271,7 @@ done:
     /* Значки — тоже здесь, в фоне: за значком Windows лезет в сам файл,
        а сорок файлов подряд в потоке окна — это заметная заминка. */
     for (int i = 0; res && i < res->count; i++)
-        res->files[i].icon = fileicon_of(res->files[i].path);
+        res->files[i].icon = fileicon_of(res->files[i].path, res->files[i].folder);
     CoUninitialize();
     if (!res || !PostMessageW(job->hwnd, job->msg, (WPARAM)job->generation, (LPARAM)res))
         free(res);

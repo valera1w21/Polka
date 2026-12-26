@@ -36,5 +36,10 @@ BOOL filesearch_start(HWND hwnd, UINT msg, const wchar_t *query, LONG generation
 BOOL filesearch_name_matches(const wchar_t *name, const wchar_t *query);
 BOOL filesearch_running(void);
 
+/* Свой обход одной папки (без индекса Windows и без потока): подходящие имена
+   в dir и на depth уровней вглубь — в out, лучшие первыми, не больше cap.
+   Возвращает, сколько положил. Отдельно — для проверок. */
+int filesearch_walk_dir(const wchar_t *dir, int depth, const wchar_t *query, FoundFile *out, int cap);
+
 /* Адрес «искать это в Проводнике» по папке пользователя. */
 void filesearch_explorer_uri(const wchar_t *query, wchar_t *out, size_t cap);

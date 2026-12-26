@@ -347,6 +347,15 @@ static BYTE *http_get(const wchar_t *url, DWORD limit, DWORD *size, BOOL json, c
         *error = L"Странный адрес обновления — не https.";
         return NULL;
     }
+#ifdef POLKA_TEST
+    /* Проверки в облаке видят интернет только через посредника; его адрес — в
+       POLKA_TEST_PROXY. Так обновление проверяется на настоящем GitHub. */
+    wchar_t test_proxy[128];
+    if (GetEnvironmentVariableW(L"POLKA_TEST_PROXY", test_proxy, ARRAYSIZE(test_proxy)))
+        session = WinHttpOpen(L"Polka-updater/" POLKA_VERSION, WINHTTP_ACCESS_TYPE_NAMED_PROXY,
+                              test_proxy, WINHTTP_NO_PROXY_BYPASS, 0);
+    else
+#endif
     session = WinHttpOpen(L"Polka-updater/" POLKA_VERSION, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                           WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session)   /* Windows 7/8: нет «автоматического» прокси — берём настройки по умолчанию */
@@ -467,7 +476,9 @@ static DWORD WINAPI check_worker(void *param)
 static void sibling(wchar_t out[MAX_PATH], const wchar_t *tail)
 {
     GetModuleFileNameW(NULL, out, MAX_PATH);
-    wchar_t *dot = wcsrchr(out, L'.');
+    /* Расширение ищем в имени файла, а не во всём пути: точка бывает и в имени папки. */
+    wchar_t *slash = wcsrchr(out, L'\\');
+    wchar_t *dot = wcsrchr(slash ? slash : out, L'.');
     if (dot)
         *dot = 0;
     StringCchCatW(out, MAX_PATH, tail);

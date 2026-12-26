@@ -14,6 +14,10 @@ BOOL steam_vdf_value(const char *text, const char *key, char *out, size_t cap);
 /* Похоже ли на служебную программу Steam, а не на игру (Proton, Redistributables...). */
 BOOL steam_is_tool(const char *name, unsigned appid);
 
+/* Название игры из записи Steam (UTF-8) → подпись значка. Слишком длинное
+   обрезается, строка всегда с концом. Чистая функция (для тестов). */
+void steam_game_name(const char *utf8, wchar_t *out, size_t cap);
+
 /* Какие картинки игр брать: FALSE — самые чёткие (обложка вместо мелкого значка),
    TRUE — всегда значок Steam, даже маленький. Подействует при следующем
    перечитывании (items_scan). */

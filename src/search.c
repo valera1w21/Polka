@@ -133,6 +133,15 @@ static void add_apps(Search *s, const wchar_t *query, const AppList *apps)
         }
 }
 
+/* Этот файл уже есть строкой выше — значком с полки (со стола, из Загрузок, своим)? */
+static BOOL shelf_has_path(const Search *s, const wchar_t *path)
+{
+    for (int i = 0; i < s->count; i++)
+        if (s->rows[i].kind == ROW_SHELF && lstrcmpiW(s->rows[i].target, path) == 0)
+            return TRUE;
+    return FALSE;
+}
+
 static void add_files(Search *s, const wchar_t *query, const FileResults *files, BOOL pending)
 {
     /* Индекс Windows мог не ответить (служба выключена) — свои папки всё равно просмотрены. */
@@ -142,11 +151,14 @@ static void add_files(Search *s, const wchar_t *query, const FileResults *files,
                                       : L"поиск Windows недоступен");
     int shown = 0;
     if (files && !pending)
-        for (int i = 0; i < files->count && shown < MAX_FILES; i++, shown++) {
+        for (int i = 0; i < files->count && shown < MAX_FILES; i++) {
             const FoundFile *f = &files->files[i];
+            if (shelf_has_path(s, f->path))
+                continue;                     /* этот файл уже показан выше, в «На полке» */
             Row *r = push(s, ROW_FILE, SEC_FILES);
             if (!r)
                 return;
+            shown++;
             StringCchCopyW(r->name, ARRAYSIZE(r->name), f->name);
             text_strip_bidi(r->name);       /* скачанное с подвохом в имени — см. text.h */
             parent_of(f->path, r->detail);
@@ -181,7 +193,7 @@ static void add_settings(Search *s, const wchar_t *query)
                 return;
             StringCchCopyW(r->name, ARRAYSIZE(r->name), all[i].name);
             StringCchCopyW(r->detail, MAX_PATH, L"Настройка Windows");
-            StringCchCopyW(r->target, ARRAYSIZE(r->target), all[i].target);
+            winsettings_launch(all[i].target, r->target, ARRAYSIZE(r->target));   /* файл Windows — полным путём */
             r->icon = winsettings_icon(i);
         }
 }
@@ -212,6 +224,12 @@ void search_build(Search *s, const wchar_t *query, const ItemList *items, const 
 
     for (int i = 0; i < s->count && keep_target[0]; i++)
         if (s->rows[i].kind == keep_kind && lstrcmpiW(s->rows[i].target, keep_target) == 0)
+            s->sel = i;
+    /* Сначала выбрана первая настоящая находка. «Искать везде в Проводнике» — только
+       когда больше ничего нет: иначе набрал «звук», нажал Enter — и вместо найденной
+       настройки Windows открылся бы поиск в Проводнике. */
+    for (int i = 0; i < s->count && s->sel < 0; i++)
+        if (s->rows[i].kind != ROW_HEADER && s->rows[i].kind != ROW_MORE)
             s->sel = i;
     if (s->sel < 0)
         search_move(s, 1);

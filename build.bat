@@ -57,7 +57,7 @@ set "SOURCES="
 for %%F in (src\*.c) do call set "SOURCES=%%SOURCES%% %%F"
 
 echo [build] program... the first run can take a few minutes, later runs are fast.
-"%ZIG%" cc -target x86_64-windows-gnu -std=c11 -O2 -s -Wall -Wextra -DUNICODE -D_UNICODE -municode ^
+"%ZIG%" cc -target x86_64-windows-gnu -std=c11 -O2 -s -fstack-protector-strong -Wall -Wextra -DUNICODE -D_UNICODE -municode ^
     -o build\Polka.exe %SOURCES% build\app.res ^
     -Wl,--subsystem,windows ^
     -lshell32 -lshlwapi -lole32 -luuid -lcomctl32 -lcomdlg32 -lwindowscodecs -ladvapi32 -lgdi32 -luser32 -lkernel32

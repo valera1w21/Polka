@@ -73,6 +73,7 @@ static void test_round_trip(const wchar_t *profile)
     pref_set(PREF_CORNER, 3);
     pref_set(PREF_SHOW_STATS, 0);
     pref_set(PREF_WELCOMED, 1);
+    pref_set_text(TEXT_CLASSIC_ICONS, L"D:\\old\\shell32.dll");
     pref_set_text(TEXT_GLAZOK, L"D:\\tools\\Glazok.exe");
     pref_set_text(TEXT_UPDATE_SKIP, L"9.9.9");
     settings_autostart_set(TRUE);
@@ -92,6 +93,7 @@ static void test_round_trip(const wchar_t *profile)
     CHECK(bytes && strstr(bytes, "\npolka-backup 1\r\n") && strstr(bytes, "%USERPROFILE%\\Desktop\\Terraria.url") &&
           strstr(bytes, "auto\tD:\\tools\\any.exe") && strstr(bytes, "Theme=2"), "save: has what was set, profile path is portable");
     CHECK(bytes && !strstr(bytes, "Welcomed") && !strstr(bytes, "9.9.9"), "save: internal marks stay at home");
+    CHECK(bytes && !strstr(bytes, "Glazok"), "save: which program a button starts is not in the file");
     free(bytes);
 
     settings_delete_root();
@@ -101,7 +103,8 @@ static void test_round_trip(const wchar_t *profile)
     CHECK(backup_load(g_file, &r) == BACKUP_OK, "load: our own file is accepted");
     CHECK(pref_get(PREF_THEME) == 2 && pref_get(PREF_ICON_SIZE) == 0 && pref_get(PREF_CORNER) == 3 && !pref_on(PREF_SHOW_STATS),
           "load: settings are back");
-    CHECK(pref_text(TEXT_GLAZOK, text, MAX_PATH) && !lstrcmpW(text, L"D:\\tools\\Glazok.exe"), "load: text setting is back");
+    CHECK(pref_text(TEXT_CLASSIC_ICONS, text, MAX_PATH) && !lstrcmpW(text, L"D:\\old\\shell32.dll"), "load: text setting is back");
+    CHECK(!pref_text(TEXT_GLAZOK, text, MAX_PATH), "load: the program for a button does not come from a file");
     CHECK(settings_autostart_get(), "load: autostart is back");
     CHECK(settings_sub_get(SUB_GROUPS, desk_item, 99) == GROUP_CODE && settings_sub_get(SUB_GROUPS, L"D:\\proj", 99) == GROUP_CODE,
           "load: groups are back");
@@ -202,6 +205,23 @@ static void test_untrusted(void)
     free(big);
 }
 
+/* Чужой файл не подменяет программу, которую запускает кнопка «Посмотреть всё»
+   (путь к «Глазку»): даже путём на своём диске. Своя настройка остаётся как была,
+   а такая строка из файла, сохранённого Полкой 1.3.4, ошибкой не считается. */
+static void test_button_program(void)
+{
+    BackupReport r;
+    wchar_t text[MAX_PATH];
+    const char *file = "polka-backup 1\r\n[texts]\r\nGlazokPath=C:\\Users\\Public\\not-glazok.exe\r\n";
+
+    CHECK(load_text(file, &r) == BACKUP_OK && !pref_text(TEXT_GLAZOK, text, MAX_PATH),
+          "a file cannot set which program a button starts");
+    CHECK(r.skipped == 0 && r.settings == 0, "such a line from an older Polka is not an error");
+    pref_set_text(TEXT_GLAZOK, L"D:\\tools\\Glazok.exe");
+    CHECK(load_text(file, &r) == BACKUP_OK && pref_text(TEXT_GLAZOK, text, MAX_PATH) &&
+          !lstrcmpW(text, L"D:\\tools\\Glazok.exe"), "and cannot replace the one chosen here");
+}
+
 int main(void)
 {
     wchar_t temp[MAX_PATH], profile[MAX_PATH];
@@ -216,6 +236,8 @@ int main(void)
     test_round_trip(profile);
     settings_delete_root();
     test_untrusted();
+    settings_delete_root();
+    test_button_program();
     settings_delete_root();
     DeleteFileW(g_file);
     printf(failed ? "FAILED: %d\n" : "ALL OK\n", failed);

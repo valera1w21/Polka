@@ -6,11 +6,109 @@
 #include "../src/filesearch.h"
 #include "../src/calc.h"
 #include "../src/search.h"
+#include "../src/winsettings.h"
 
 static int failed;
 #define CHECK(cond, what) do { if (cond) printf("PASS %s\n", what); else { printf("FAIL %s\n", what); failed++; } } while (0)
 
 static double ev(const wchar_t *t, BOOL *ok) { double v = 0; *ok = calc_eval(t, &v); return v; }
+
+/* Окна самой Windows запускаются полным путём из её папки, а не коротким именем:
+   короткое («services.msc») Windows искала бы и в текущей папке. */
+static void test_system_paths(const ItemList *items, const AppList *apps)
+{
+    wchar_t sys[MAX_PATH], win[MAX_PATH], want[MAX_PATH], got[MAX_PATH];
+    GetSystemDirectoryW(sys, MAX_PATH);
+    GetWindowsDirectoryW(win, MAX_PATH);
+
+    winsettings_launch(L"ms-settings:sound", got, MAX_PATH);
+    CHECK(!lstrcmpW(got, L"ms-settings:sound"), "launch: a settings address stays as it is");
+    wsprintfW(want, L"%s\\services.msc", sys);
+    winsettings_launch(L"services.msc", got, MAX_PATH);
+    CHECK(!lstrcmpiW(got, want), "launch: .msc — full path in System32");
+    wsprintfW(want, L"%s\\ncpa.cpl", sys);
+    winsettings_launch(L"ncpa.cpl", got, MAX_PATH);
+    CHECK(!lstrcmpiW(got, want), "launch: .cpl — full path in System32");
+    wsprintfW(want, L"%s\\control.exe", sys);
+    winsettings_launch(L"control", got, MAX_PATH);
+    CHECK(!lstrcmpiW(got, want), "launch: control panel — control.exe in System32");
+    wsprintfW(want, L"%s\\regedit.exe", win);
+    winsettings_launch(L"regedit", got, MAX_PATH);
+    CHECK(!lstrcmpiW(got, want), "launch: regedit — in the Windows folder itself");
+
+    /* И ни одной строки «Настройки Windows» с коротким именем в поиске не остаётся. */
+    int count, bare = 0, rows = 0;
+    const WinSetting *all = winsettings_all(&count);
+    Search s = {0};
+    for (int i = 0; i < count; i++) {
+        search_build(&s, all[i].name, items, apps, NULL, FALSE);
+        for (int k = 0; k < s.count; k++) {
+            const wchar_t *t = s.rows[k].target;
+            if (s.rows[k].kind != ROW_SETTING)
+                continue;
+            rows++;
+            if (!wcschr(t, L':') || (t[1] == L':' && t[2] != L'\\'))   /* ни адреса, ни «C:\…» */
+                bare++;
+        }
+    }
+    CHECK(rows >= count && bare == 0, "search: every Windows setting opens by an address or a full path");
+    search_free(&s);
+}
+
+/* Свой обход папки: находит во вложенных папках, не берёт больше, чем просили,
+   и не ломается, когда подходящих имён больше, чем помещается. */
+static void test_walk(void)
+{
+    wchar_t root[MAX_PATH], dir[MAX_PATH], path[MAX_PATH];
+    static FoundFile found[200];
+    GetTempPathW(MAX_PATH, root);
+    wsprintfW(root + lstrlenW(root), L"polka-walk-%lu", GetCurrentProcessId());
+    CreateDirectoryW(root, NULL);
+
+    /* 150 файлов и 5 вложенных друг в друга папок — все подходят к запросу. */
+    lstrcpyW(dir, root);
+    for (int level = 0; level < 5; level++) {
+        for (int i = 0; i < 30; i++) {
+            wsprintfW(path, L"%s\\polkahit-%d-%02d.txt", dir, level, i);
+            HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+            if (f != INVALID_HANDLE_VALUE)
+                CloseHandle(f);
+        }
+        wsprintfW(dir + lstrlenW(dir), L"\\polkahit-dir%d", level);
+        CreateDirectoryW(dir, NULL);
+    }
+    wsprintfW(path, L"%s\\deep-one.log", dir);
+    HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    if (f != INVALID_HANDLE_VALUE)
+        CloseHandle(f);
+
+    int n = filesearch_walk_dir(root, 6, L"deep-one", found, 200);
+    CHECK(n == 1 && !lstrcmpiW(found[0].path, path) && !found[0].folder, "walk: finds a file five folders deep");
+    n = filesearch_walk_dir(root, 2, L"deep-one", found, 200);
+    CHECK(n == 0, "walk: does not go deeper than asked");
+    n = filesearch_walk_dir(root, 6, L"polkahit", found, 10);
+    CHECK(n == 10, "walk: gives no more than asked for");
+    n = filesearch_walk_dir(root, 6, L"polkahit", found, 200);
+    CHECK(n > 10 && n < 155, "walk: 155 matching names — takes as many as it has room for and stops");
+    int folders = 0;
+    for (int i = 0; i < n; i++)
+        folders += found[i].folder != 0;
+    CHECK(folders >= 1, "walk: folders are found too");
+
+    /* убрать за собой: из глубины наружу (в папке уровня level лежат её 30 файлов) */
+    for (int level = 5; level >= 0; level--) {
+        lstrcpyW(dir, root);
+        for (int k = 0; k < level; k++)
+            wsprintfW(dir + lstrlenW(dir), L"\\polkahit-dir%d", k);
+        wsprintfW(path, L"%s\\deep-one.log", dir);
+        DeleteFileW(path);
+        for (int i = 0; i < 30; i++) {
+            wsprintfW(path, L"%s\\polkahit-%d-%02d.txt", dir, level, i);
+            DeleteFileW(path);
+        }
+        RemoveDirectoryW(dir);
+    }
+}
 
 int main(void)
 {
@@ -72,6 +170,19 @@ int main(void)
     for (int i = 0; i < s.count; i++) if (s.rows[i].kind == ROW_SETTING && wcsstr(s.rows[i].target, L"ms-settings:sound")) sound = TRUE;
     CHECK(sound, "'громк' finds Sound settings by keywords");
     CHECK(s.rows[0].kind == ROW_HEADER && s.rows[0].section == SEC_FILES && !lstrcmpW(s.rows[0].detail, L"ищу…"), "files pending shows 'ищу…'");
+    CHECK(s.rows[s.sel].kind == ROW_SETTING, "a found setting is selected, not 'search in Explorer' above it");
+
+    /* Файл, который уже есть значком на полке, во «Файлах и папках» не повторяется. */
+    static FileResults same; same.count = 2;
+    lstrcpyW(same.files[0].name, L"Discord.lnk"); lstrcpyW(same.files[0].path, L"C:\\x\\Discord.lnk");
+    lstrcpyW(same.files[1].name, L"discord-notes.txt"); lstrcpyW(same.files[1].path, L"C:\\x\\discord-notes.txt");
+    s.sel = -1; search_build(&s, L"disc", &items, &apps, &same, FALSE);
+    int repeated = 0, notes = 0;
+    for (int i = 0; i < s.count; i++) {
+        if (s.rows[i].kind == ROW_FILE && !lstrcmpiW(s.rows[i].target, L"C:\\x\\Discord.lnk")) repeated++;
+        if (s.rows[i].kind == ROW_FILE && !lstrcmpiW(s.rows[i].target, L"C:\\x\\discord-notes.txt")) notes++;
+    }
+    CHECK(repeated == 0 && notes == 1, "a file that is already on the shelf is not repeated in files");
 
     search_build(&s, L"2+2", &items, &apps, NULL, TRUE);
     CHECK(s.rows[0].section == SEC_CALC && s.rows[s.sel].kind == ROW_CALC && !lstrcmpW(s.rows[s.sel].target, L"4"), "calculator first and selected");
@@ -89,6 +200,9 @@ int main(void)
     CHECK(filesearch_name_matches(L"create-mod-1.21.jar", L"mod create"), "file name: words in any order");
     CHECK(!filesearch_name_matches(L"create.jar", L"mod create"), "file name: every word must be there");
     CHECK(!filesearch_name_matches(L"anything", L"   "), "file name: empty query finds nothing");
+
+    test_system_paths(&items, &apps);
+    test_walk();
 
     printf(failed ? "FAILED: %d\n" : "ALL OK\n", failed);
     return failed;

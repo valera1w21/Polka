@@ -67,7 +67,8 @@ static void look_section(SettingRows *r)
            pref_text(TEXT_CLASSIC_ICONS, file, MAX_PATH) ? L"Из файла" : L"Свои, в стиле 95");
     toggle(r, SID_SHOW_STATS, L"Показывать загрузку компьютера", PREF_SHOW_STATS);
     glazok_find(&app.items, glazok, MAX_PATH);
-    button(r, SID_GLAZOK, L"«Посмотреть всё» открывает", glazok[0] ? glazok : L"Диспетчер задач (Глазок не найден)");
+    /* Коротко: длинное пояснение в виде DOS не помещается и обрезается с начала. */
+    button(r, SID_GLAZOK, L"«Посмотреть всё» открывает", glazok[0] ? glazok : L"Диспетчер задач");
 }
 
 static void open_section(SettingRows *r)

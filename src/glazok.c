@@ -5,6 +5,7 @@
 #include "glazok.h"
 #include "pick.h"
 #include "prefs.h"
+#include "winsettings.h"
 
 static BOOL looks_like_glazok(const Item *it)
 {
@@ -32,7 +33,9 @@ void glazok_open(const ItemList *shelf)
 {
     wchar_t path[MAX_PATH];
     glazok_find(shelf, path, MAX_PATH);
-    ShellExecuteW(NULL, NULL, path[0] ? path : L"taskmgr.exe", NULL, NULL, SW_SHOWNORMAL);
+    if (!path[0])                                    /* Глазка нет — Диспетчер задач, полным путём из папки Windows */
+        winsettings_launch(L"taskmgr", path, MAX_PATH);
+    ShellExecuteW(NULL, NULL, path, NULL, NULL, SW_SHOWNORMAL);
 }
 
 BOOL glazok_choose(HWND owner)

@@ -15,7 +15,7 @@ mkdir -p build
 IFS=. read -r V1 V2 V3 V4 <<< "$VERSION"
 RC_VERSION="${V1:-0},${V2:-0},${V3:-0},${V4:-0}"
 $Z rc /nologo /i res /d "POLKA_RC_VERSION=$RC_VERSION" /d "POLKA_RC_TEXT=\"$VERSION\"" /fo build/app.res res/app.rc
-$Z cc -target x86_64-windows-gnu -std=c11 -O2 -s -Wall -Wextra \
+$Z cc -target x86_64-windows-gnu -std=c11 -O2 -s -fstack-protector-strong -Wall -Wextra \
   -DUNICODE -D_UNICODE -municode "-DPOLKA_VERSION_STR=\"$VERSION\"" \
   -o build/Polka.exe src/*.c \
   build/app.res -Wl,--subsystem,windows \
