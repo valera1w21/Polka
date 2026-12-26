@@ -10,6 +10,7 @@
   <a href="https://github.com/valera1w21/Polka/releases/latest"><img src="https://img.shields.io/github/v/release/valera1w21/Polka?label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=2ea44f" alt="Последняя версия"></a>
   <a href="https://github.com/valera1w21/Polka/actions/workflows/tests.yml"><img src="https://github.com/valera1w21/Polka/actions/workflows/tests.yml/badge.svg" alt="Проверки"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BF%D0%BE%D0%B4%D0%BF%D0%B8%D1%81%D0%B0%D0%BD%D1%8B-2ea44f" alt="Обновления подписаны"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-MIT-97ca00" alt="Лицензия: MIT"></a>
   <img src="https://img.shields.io/badge/Windows-10_%D0%B8_11-0078d6" alt="Windows 10 и 11">
   <img src="https://img.shields.io/badge/%D0%BE%D0%B4%D0%B8%D0%BD_%D1%84%D0%B0%D0%B9%D0%BB-%D0%B1%D0%B5%D0%B7_%D1%83%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BA%D0%B8-6f42c1" alt="Один файл, без установки">
   <img src="https://img.shields.io/badge/%D1%8F%D0%B7%D1%8B%D0%BA-C-555555" alt="Язык: C">
@@ -132,7 +133,10 @@ Windows при первом запуске может показать сине�
 - не меняет и не удаляет твои файлы: значок, убранный с полки, — это только
   значок, файл остаётся где лежал.
 
-## Благодарности
+## Лицензия
 
-Шрифт вида DOS — FullCyrSlav-VGA16, автор Дмитрий Болховитянов
-(лицензия — в [res/LICENSE-u_vga16.txt](res/LICENSE-u_vga16.txt)).
+Код Полки — под лицензией [MIT](LICENSE): бери, меняй, распространяй — только
+сохрани строку с именем автора и текст лицензии.
+
+Шрифт вида DOS — FullCyrSlav-VGA16, автор Дмитрий Болховитянов; у него своя
+лицензия, она лежит в [res/LICENSE-u_vga16.txt](res/LICENSE-u_vga16.txt).
