@@ -13,6 +13,7 @@
 #include "app.h"
 #include "groups.h"
 #include "drop.h"
+#include "lang.h"
 
 /* ---------- Метка и подпись ---------- */
 
@@ -95,19 +96,19 @@ static void show_landing(POINT pt)
     switch (land.kind) {
     case LAND_PLACE:
         if (land.group == item->group && item->source != SRC_NEW)
-            StringCchPrintfW(status, ARRAYSIZE(status), L"Отпусти — «%s» встанет сюда.  Esc — отмена", item->name);
+            StringCchPrintfW(status, ARRAYSIZE(status), TR(L"Отпусти — «%s» встанет сюда.  Esc — отмена"), item->name);
         else
-            StringCchPrintfW(status, ARRAYSIZE(status), L"Отпусти — «%s» переедет в «%s», на это место.  Esc — отмена",
+            StringCchPrintfW(status, ARRAYSIZE(status), TR(L"Отпусти — «%s» переедет в «%s», на это место.  Esc — отмена"),
                              item->name, group_name(land.group));
         break;
     case LAND_GROUP:
-        StringCchPrintfW(status, ARRAYSIZE(status), L"Отпусти — «%s» переедет в «%s».  Esc — отмена",
+        StringCchPrintfW(status, ARRAYSIZE(status), TR(L"Отпусти — «%s» переедет в «%s».  Esc — отмена"),
                          item->name, group_name(land.group));
         break;
     default:
         StringCchCopyW(status, ARRAYSIZE(status), land.pane >= 0 && land.group < 0
-                       ? L"Сюда нельзя: своё место у значка — внутри группы («Игры», «Код», «Остальное»).  Esc — отмена"
-                       : L"Тащи к значкам своей группы или на другую группу.  Esc — отмена");
+                       ? TR(L"Сюда нельзя: своё место у значка — внутри группы («Игры», «Код», «Остальное»).  Esc — отмена")
+                       : TR(L"Тащи к значкам своей группы или на другую группу.  Esc — отмена"));
         break;
     }
     show_mark(land.kind == LAND_NOWHERE ? -1 : land.pane, land.kind == LAND_PLACE ? land.pos : -1, status);
@@ -213,10 +214,10 @@ static BOOL files_over(POINT pt)
     wchar_t status[200];
     int pane, group = files_group(pt, &pane);
     if (group >= 0)
-        StringCchPrintfW(status, ARRAYSIZE(status), L"Отпусти — положу на полку, в «%s». Сам файл останется где лежит.",
+        StringCchPrintfW(status, ARRAYSIZE(status), TR(L"Отпусти — положу на полку, в «%s». Сам файл останется где лежит."),
                          group_name(group));
     else
-        StringCchCopyW(status, ARRAYSIZE(status), L"Отпусти — положу на полку, группу подберу сама. Сам файл останется где лежит.");
+        StringCchCopyW(status, ARRAYSIZE(status), TR(L"Отпусти — положу на полку, группу подберу сама. Сам файл останется где лежит."));
     show_mark(group >= 0 ? pane : -1, -1, status);
     return TRUE;
 }

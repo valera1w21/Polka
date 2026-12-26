@@ -10,6 +10,7 @@
 #include "groups.h"
 #include "model.h"
 #include "prefs.h"
+#include "lang.h"
 
 #define PULSE_FRAME_MS 15     /* кадр раз в 15 мс */
 #define PULSE_STEP     40     /* яркость 255 → 0 за ~7 кадров, это около 0,1 с */
@@ -100,7 +101,7 @@ void input_fkey(int n)
     case 3:
         if (model_clear_query(&app.view.model))
             shelf_query_changed();
-        shelf_status(L"Поиск: просто начни печатать — программы, файлы, настройки, калькулятор.");
+        shelf_status(TR(L"Поиск: просто начни печатать — программы, файлы, настройки, калькулятор."));
         break;
     case 4:  if (item) action_move_item(item, (item->group + 1) % GROUP_COUNT); break;
     case 5:  launch_selected(); break;

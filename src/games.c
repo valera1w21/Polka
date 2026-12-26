@@ -13,6 +13,7 @@
 #include "filetext.h"
 #include "fileicon.h"
 #include "text.h"
+#include "lang.h"
 
 #define MAX_PER_LAUNCHER 300          /* больше игр у одного лаунчера не читаем */
 #define MANIFEST_MAX     (1u << 20)   /* запись Epic об одной игре — килобайты; мегабайт — с запасом */
@@ -31,7 +32,7 @@ const wchar_t *games_launcher(const Item *item)
     for (size_t i = 0; i < ARRAYSIZE(kLaunchers); i++)
         if (lstrcmpW(item->kind, kLaunchers[i].kind) == 0)
             return kLaunchers[i].name;
-    return L"Игра";
+    return TR(L"Игра");
 }
 
 /* ---------- Общее: та же ли это игра, добавить игру ---------- */

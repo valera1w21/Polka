@@ -12,6 +12,7 @@
 #include "settings.h"
 #include "search_dirs.h"
 #include "filetext.h"
+#include "lang.h"
 
 #define MAGIC        L"polka-backup"
 #define VERSION      1
@@ -184,8 +185,8 @@ BOOL backup_save(const wchar_t *file)
     ZeroMemory(&o, sizeof o);
     profile_dir(o.profile, MAX_PATH);
 
-    out_line(&o, L"# Полка: сохранённая полка. Это обычный текст — можно открыть Блокнотом.");
-    out_line(&o, L"# Вернуть: Полка → Настройки (F9) → «Загрузить полку из файла…»");
+    out_line(&o, TR(L"# Полка: сохранённая полка. Это обычный текст — можно открыть Блокнотом."));
+    out_line(&o, TR(L"# Вернуть: Полка → Настройки (F9) → «Загрузить полку из файла…»"));
     out_line(&o, L"%s %d", MAGIC, VERSION);
     out_line(&o, L"");
     out_line(&o, L"[settings]");

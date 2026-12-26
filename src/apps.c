@@ -8,6 +8,7 @@
 #include <strsafe.h>
 #include <stdlib.h>
 #include "apps.h"
+#include "lang.h"
 
 #define MAX_APPS 3000
 
@@ -32,7 +33,7 @@ static AppEntry *push(AppList *list)
 static BOOL is_noise(const wchar_t *name)
 {
     static const wchar_t *const kNoise[] = {
-        L"uninstall", L"удалить", L"удаление", L"деинсталл", L"readme", L"release notes",
+        L"uninstall", NO_TR(L"удалить"), NO_TR(L"удаление"), NO_TR(L"деинсталл"), L"readme", L"release notes",
     };
     wchar_t low[128];
     StringCchCopyW(low, 128, name);

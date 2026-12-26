@@ -13,6 +13,7 @@
 #include "after_game.h"
 #include "update_window.h"
 #include "version.h"
+#include "lang.h"
 
 #define UPDATE_FIRST_CHECK_MS  (30 * 1000)           /* первый раз — через полминуты после запуска */
 #define UPDATE_EVERY_MS        (6 * 60 * 60 * 1000)  /* потом раз в 6 часов */
@@ -33,7 +34,7 @@ void app_update_check(BOOL manual)
 {
     app.update_manual = manual;
     if (!update_check_start(app.hwnd, WM_APP_UPDATE) && manual)
-        tray_note(APP_NAME, L"Уже проверяю или качаю обновление — секунду.");
+        tray_note(APP_NAME, TR(L"Уже проверяю или качаю обновление — секунду."));
 }
 
 void app_update_open_window(void)
@@ -85,10 +86,10 @@ void app_update_checked(WPARAM result, LPARAM info)
     if (!manual)
         return;
     if (result == UPDATE_NONE)
-        StringCchPrintfW(text, ARRAYSIZE(text), L"У тебя последняя версия — %s.", POLKA_VERSION);
+        StringCchPrintfW(text, ARRAYSIZE(text), TR(L"У тебя последняя версия — %s."), POLKA_VERSION);
     else
-        StringCchCopyW(text, ARRAYSIZE(text), info ? (const wchar_t *)info : L"Не получилось спросить GitHub.");
-    tray_note(L"Обновления", text);
+        StringCchCopyW(text, ARRAYSIZE(text), info ? (const wchar_t *)info : TR(L"Не получилось спросить GitHub."));
+    tray_note(TR(L"Обновления"), text);
 }
 
 /* Запустить новую Полку и закрыться. Значки стола не возвращаем —
@@ -101,7 +102,7 @@ static void restart_updated(void)
     GetModuleFileNameW(NULL, self, MAX_PATH);
     StringCchPrintfW(cmd, ARRAYSIZE(cmd), L"\"%s\" --updated", self);
     if (!CreateProcessW(self, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
-        update_window_finished(FALSE, L"Новая Полка на месте, но не запустилась. Запусти Polka.exe сам.");
+        update_window_finished(FALSE, TR(L"Новая Полка на месте, но не запустилась. Запусти Polka.exe сам."));
         return;
     }
     CloseHandle(pi.hThread);
@@ -116,7 +117,7 @@ void app_update_ui(WPARAM action)
     switch (action) {
     case UW_UPDATE:
         if (app.update && !update_install_start(app.hwnd, WM_APP_UPDATE_PROGRESS, WM_APP_UPDATE_DONE, app.update))
-            update_window_finished(FALSE, L"Уже что-то качаю — попробуй через минуту.");
+            update_window_finished(FALSE, TR(L"Уже что-то качаю — попробуй через минуту."));
         break;
     case UW_SKIP:                           /* и из меню у часов, и из настроек пропадает */
         if (app.update)

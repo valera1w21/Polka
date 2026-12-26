@@ -22,6 +22,7 @@ enum { UW_STYLE_MAIN, UW_STYLE_CLASSIC, UW_STYLE_DOS };
 void update_window_show(HINSTANCE inst, HWND owner, UINT msg, const UpdateInfo *info, int dpi, int style,
                         BOOL activate);
 void update_window_set_style(int style);          /* сменили вид полки — окно тоже */
+void update_window_refresh(void);                 /* сменили язык — надписи заново */
 void update_window_progress(int percent);         /* 0..100 — идёт установка */
 void update_window_finished(BOOL ok, const wchar_t *error);
 void update_window_close(void);

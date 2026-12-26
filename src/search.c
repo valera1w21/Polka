@@ -8,15 +8,17 @@
 #include "model.h"
 #include "calc.h"
 #include "winsettings.h"
+#include "lang.h"
 
 enum { MAX_SHELF = 8, MAX_APPS = 8, MAX_FILES = 12, MAX_SETTINGS = 6 };
 
 const wchar_t *search_section_title(Section sec)
 {
     static const wchar_t *const kTitles[SEC_COUNT] = {
-        L"Калькулятор", L"На полке", L"Программы", L"Файлы и папки", L"Настройки Windows",
+        TR_LATER(L"Калькулятор"), TR_LATER(L"На полке"), TR_LATER(L"Программы"), TR_LATER(L"Файлы и папки"),
+        TR_LATER(L"Настройки Windows"),
     };
-    return kTitles[sec];
+    return TR(kTitles[sec]);
 }
 
 static Row *push(Search *s, RowKind kind, Section sec)
@@ -75,7 +77,7 @@ static void add_calc(Search *s, const wchar_t *query)
     if (!r)
         return;
     StringCchPrintfW(r->name, ARRAYSIZE(r->name), L"%s = %s", query, answer);
-    StringCchCopyW(r->detail, MAX_PATH, L"Enter — скопировать ответ");
+    StringCchCopyW(r->detail, MAX_PATH, TR(L"Enter — скопировать ответ"));
     StringCchCopyW(r->target, ARRAYSIZE(r->target), answer);
 }
 
@@ -126,7 +128,7 @@ static void add_apps(Search *s, const wchar_t *query, const AppList *apps)
             if (!r)
                 return;
             StringCchCopyW(r->name, ARRAYSIZE(r->name), a->name);
-            StringCchCopyW(r->detail, MAX_PATH, a->path[0] ? a->path : L"Приложение");
+            StringCchCopyW(r->detail, MAX_PATH, a->path[0] ? a->path : TR(L"Приложение"));
             StringCchCopyW(r->target, ARRAYSIZE(r->target), a->launch);
             StringCchCopyW(r->path, MAX_PATH, a->path);
             r->icon = a->icon;
@@ -145,10 +147,10 @@ static BOOL shelf_has_path(const Search *s, const wchar_t *path)
 static void add_files(Search *s, const wchar_t *query, const FileResults *files, BOOL pending)
 {
     /* Индекс Windows мог не ответить (служба выключена) — свои папки всё равно просмотрены. */
-    header(s, SEC_FILES, pending ? L"ищу…"
+    header(s, SEC_FILES, pending ? TR(L"ищу…")
                        : !files || !files->failed ? NULL
-                       : files->count ? L"без индекса Windows — только Загрузки и свои папки"
-                                      : L"поиск Windows недоступен");
+                       : files->count ? TR(L"без индекса Windows — только Загрузки и свои папки")
+                                      : TR(L"поиск Windows недоступен"));
     int shown = 0;
     if (files && !pending)
         for (int i = 0; i < files->count && shown < MAX_FILES; i++) {
@@ -170,8 +172,8 @@ static void add_files(Search *s, const wchar_t *query, const FileResults *files,
     Row *more = push(s, ROW_MORE, SEC_FILES);
     if (!more)
         return;
-    StringCchPrintfW(more->name, ARRAYSIZE(more->name), L"Искать «%s» везде — в Проводнике", query);
-    StringCchCopyW(more->detail, MAX_PATH, L"Откроется поиск Windows по твоей папке пользователя");
+    StringCchPrintfW(more->name, ARRAYSIZE(more->name), TR(L"Искать «%s» везде — в Проводнике"), query);
+    StringCchCopyW(more->detail, MAX_PATH, TR(L"Откроется поиск Windows по твоей папке пользователя"));
     filesearch_explorer_uri(query, more->target, ARRAYSIZE(more->target));
 }
 
@@ -179,10 +181,12 @@ static void add_settings(Search *s, const wchar_t *query)
 {
     int count, added = 0;
     const WinSetting *all = winsettings_all(&count);
-    /* 3 — совпало начало названия, 2 — внутри названия, 1 — по словам-подсказкам */
+    /* 3 — совпало начало названия, 2 — внутри названия, 1 — по словам-подсказкам.
+       Название — на любом из двух языков: какой сейчас у Полки, неважно. */
     for (int pass = 3; pass >= 1 && added < MAX_SETTINGS; pass--)
         for (int i = 0; i < count && added < MAX_SETTINGS; i++) {
-            int by_name = model_match(all[i].name, query);
+            int russian = model_match(all[i].name, query), english = model_match(all[i].name_en, query);
+            int by_name = russian > english ? russian : english;
             int score = by_name == 2 ? 3 : by_name == 1 ? 2 : (model_match(all[i].words, query) == 2 ? 1 : 0);
             if (score != pass)
                 continue;
@@ -191,8 +195,8 @@ static void add_settings(Search *s, const wchar_t *query)
             Row *r = push(s, ROW_SETTING, SEC_SETTINGS);
             if (!r)
                 return;
-            StringCchCopyW(r->name, ARRAYSIZE(r->name), all[i].name);
-            StringCchCopyW(r->detail, MAX_PATH, L"Настройка Windows");
+            StringCchCopyW(r->name, ARRAYSIZE(r->name), winsettings_name(&all[i]));
+            StringCchCopyW(r->detail, MAX_PATH, TR(L"Настройка Windows"));
             winsettings_launch(all[i].target, r->target, ARRAYSIZE(r->target));   /* файл Windows — полным путём */
             r->icon = winsettings_icon(i);
         }

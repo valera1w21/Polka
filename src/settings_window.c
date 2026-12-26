@@ -6,6 +6,7 @@
 #include "ui.h"
 #include "vga_font.h"
 #include "sysdll.h"
+#include "lang.h"
 
 /* Куда попала мышь в строке. */
 enum { P_NONE, P_ROW, P_LEFT, P_RIGHT, P_CLOSE, P_OK };   /* части строки и окна под мышью */
@@ -266,8 +267,8 @@ static void main_title(HDC dc)
 {
     wchar_t ver[48];
     RECT t = { px(24), px(18), px(M_W - 60), px(46) };
-    ui_text(dc, s.font[0], UI_TEXT, L"Настройки", t, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-    StringCchPrintfW(ver, ARRAYSIZE(ver), L"Полка %s", POLKA_VERSION);
+    ui_text(dc, s.font[0], UI_TEXT, TR(L"Настройки"), t, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    StringCchPrintfW(ver, ARRAYSIZE(ver), TR(L"Полка %s"), POLKA_VERSION);
     RECT v = { px(24), px(46), px(M_W - 60), px(64) };
     ui_text(dc, s.font[2], UI_MUTED, ver, v, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
@@ -312,14 +313,19 @@ static int main_choice(HDC dc, int i, RECT r)
     return left.left;
 }
 
-/* Кнопка: «›» справа и пояснение серым. Вернёт левый край. */
+/* Кнопка: «›» справа и пояснение серым. Вернёт левый край.
+   Пояснению — правая половина строки, а если подпись короче половины, то и всё место после неё. */
 static int main_button(HDC dc, RECT r, const SettingRow *row)
 {
     RECT chevron = { r.right - px(16) - px(14), r.top, r.right - px(16), r.bottom };
     ui_text(dc, s.font[1], UI_MUTED, L"›", chevron, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     if (!row->value[0])
         return chevron.left;
-    RECT val = { (r.left + r.right) / 2, r.top, chevron.left - px(8), r.bottom };
+    SIZE label = { 0, 0 };
+    SelectObject(dc, s.font[1]);
+    GetTextExtentPoint32W(dc, row->label, lstrlenW(row->label), &label);
+    int middle = (r.left + r.right) / 2, after_label = r.left + px(16) + label.cx + px(24);
+    RECT val = { after_label < middle ? after_label : middle, r.top, chevron.left - px(8), r.bottom };
     ui_text(dc, s.font[2], UI_MUTED, row->value, val, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | value_ellipsis(row->value));
     return val.left;
 }
@@ -379,7 +385,7 @@ static void main_paint(HDC dc)
         main_scrollbar(dc, area);
 
     RECT foot = { px(24), px(M_H - M_FOOT), px(M_W - 24), px(M_H - 12) };
-    ui_text(dc, s.font[2], UI_MUTED, L"↑↓ выбор  ·  ←→ изменить  ·  Enter — нажать  ·  Esc — закрыть", foot,
+    ui_text(dc, s.font[2], UI_MUTED, TR(L"↑↓ выбор  ·  ←→ изменить  ·  Enter — нажать  ·  Esc — закрыть"), foot,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 }
 
@@ -513,7 +519,7 @@ static void classic_title(HDC dc)
     RECT title = { px(3), px(3), px(C_W - 3), px(3 + C_TITLE) };
     ui_fill(dc, title, UI95_NAVY);
     RECT tt = { title.left + px(6), title.top, title.right, title.bottom };
-    ui_text(dc, s.font[0], UI95_LIGHT, L"Настройки Полки", tt, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    ui_text(dc, s.font[0], UI95_LIGHT, TR(L"Настройки Полки"), tt, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     ui_button95(dc, s.font[0], classic_close(), L"×", s.hover_part == P_CLOSE, FALSE, px(1));
 }
 
@@ -622,9 +628,9 @@ static void classic_paint(HDC dc)
         classic_scrollbar(dc, area);
 
     RECT hint = { px(12), px(C_H - 32), px(C_W - 110), px(C_H - 9) };
-    ui_text(dc, s.font[1], UI95_DARK, L"Стрелки — выбор и смена, Enter — нажать", hint,
+    ui_text(dc, s.font[1], UI95_DARK, TR(L"Стрелки — выбор и смена, Enter — нажать"), hint,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    ui_button95(dc, s.font[1], classic_ok(), L"Закрыть", s.hover_part == P_OK, TRUE, px(1));
+    ui_button95(dc, s.font[1], classic_ok(), TR(L"Закрыть"), s.hover_part == P_OK, TRUE, px(1));
 }
 
 static int classic_hit_part(POINT pt, int i, RECT r)
@@ -701,10 +707,10 @@ static void dos_build(UiCells *c)
 {
     ui_cells_clear(c, D_COLS, D_ROWS, V_BCYAN, V_BLUE);
     ui_cells_frame(c, 0, 0, D_ROWS - 1, D_COLS - 1, V_BCYAN, V_BLUE);
-    const wchar_t *title = L" Настройки Полки ";
+    const wchar_t *title = TR(L" Настройки Полки ");
     ui_cells_put(c, 0, (D_COLS - lstrlenW(title)) / 2, title, -1, V_BLACK, V_CYAN);
     wchar_t ver[48];
-    StringCchPrintfW(ver, ARRAYSIZE(ver), L"Версия %s", POLKA_VERSION);
+    StringCchPrintfW(ver, ARRAYSIZE(ver), TR(L"Версия %s"), POLKA_VERSION);
     ui_cells_put(c, 1, 2, ver, -1, V_YELLOW, V_BLUE);
     BOOL x_hot = s.hover_part == P_CLOSE;
     ui_cells_put(c, 1, D_COLS - 6, L"[■]", -1, x_hot ? V_BLACK : V_WHITE, x_hot ? V_CYAN : V_BLUE);
@@ -718,7 +724,7 @@ static void dos_build(UiCells *c)
             ui_cells_put(c, line, D_COLS - 1, line == pos ? L"█" : L"░", 1, V_BCYAN, V_BLUE);
     }
     ui_cells_hline(c, D_ROWS - 3, 0, D_COLS - 1, V_BCYAN, V_BLUE);
-    ui_cells_put(c, D_ROWS - 2, 2, L"↑↓ выбор   ←→ менять   Enter нажать   Esc выход", -1, V_BCYAN, V_BLUE);
+    ui_cells_put(c, D_ROWS - 2, 2, TR(L"↑↓ выбор   ←→ менять   Enter нажать   Esc выход"), -1, V_BCYAN, V_BLUE);
 }
 
 static void dos_paint(HDC dc)
@@ -921,6 +927,9 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT m, WPARAM wp, LPARAM lp)
     return DefWindowProcW(hwnd, m, wp, lp);
 }
 
+/* Под этим названием окно видно в панели задач. */
+static const wchar_t *window_title(void) { return TR(L"Полка — настройки"); }
+
 void settings_window_show(HINSTANCE inst, HWND owner, UINT msg, int dpi, int style, const SettingRows *rows)
 {
     ui_register_class(inst, L"Polka.Settings", proc);
@@ -933,7 +942,7 @@ void settings_window_show(HINSTANCE inst, HWND owner, UINT msg, int dpi, int sty
     if (!s.hwnd) {
         s.sel = -1;
         s.top = 0;
-        s.hwnd = CreateWindowExW(WS_EX_TOPMOST, L"Polka.Settings", L"Полка — настройки", WS_POPUP,
+        s.hwnd = CreateWindowExW(WS_EX_TOPMOST, L"Polka.Settings", window_title(), WS_POPUP,
                                  0, 0, 100, 100, NULL, NULL, inst, NULL);
         if (!s.hwnd)
             return;
@@ -959,6 +968,7 @@ void settings_window_update(const SettingRows *rows, int style)
     if (style != s.style)
         apply_style(style);
     ensure_visible();
+    SetWindowTextW(s.hwnd, window_title());          /* язык могли сменить прямо в этом окне */
     InvalidateRect(s.hwnd, NULL, FALSE);
 }
 

@@ -4,6 +4,7 @@
 #include <strsafe.h>
 #include "view.h"
 #include "groups.h"
+#include "lang.h"
 
 enum {
     W = 900, H = 540, SIDEBAR = 200, PAD = 18,
@@ -101,13 +102,13 @@ static RECT stats_rect(const View *v)
    Щелчок по плашке открывает «Глазок» (подробно, по программам). */
 static void paint_stats(const View *v, HDC dc)
 {
-    static const wchar_t *const kNames[3] = { L"ЦП", L"Память", L"Видео" };
+    static const wchar_t *const kNames[3] = { TR_LATER(L"ЦП"), TR_LATER(L"Память"), TR_LATER(L"Видео") };
     if (!v->stats)
         return;
     RECT box = stats_rect(v);
     fill_round(dc, &box, mix_color(C_BG, C_SIDE, pulse_level(v, HIT_STATS, 0, 0) ? 0 : 128), px(v, 12));
     RECT head = { box.left + px(v, 12), box.top + px(v, 8), box.right - px(v, 10), box.top + px(v, 26) };
-    text_out(dc, v->font[F_SMALL], C_MUTED, L"Компьютер", &head, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    text_out(dc, v->font[F_SMALL], C_MUTED, TR(L"Компьютер"), &head, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     int values[3] = { v->stats->cpu, v->stats->ram, v->stats->gpu };
     for (int i = 0; i < 3; i++) {
@@ -115,7 +116,7 @@ static void paint_stats(const View *v, HDC dc)
         RECT label = { box.left + px(v, 12), y, box.right - px(v, 12), y + px(v, 16) };
         wchar_t value[16];
         stat_text(values[i], value, 16);
-        text_out(dc, v->font[F_SMALL], C_TEXT, kNames[i], &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        text_out(dc, v->font[F_SMALL], C_TEXT, TR(kNames[i]), &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         text_out(dc, v->font[F_SMALL], C_TEXT, value, &label, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
         RECT track = { label.left, y + px(v, 18), label.right, y + px(v, 21) };
         fill_round(dc, &track, C_ACTIVE, px(v, 3));
@@ -127,7 +128,7 @@ static void paint_stats(const View *v, HDC dc)
         }
     }
     RECT more = { box.left + px(v, 12), box.bottom - px(v, 26), box.right - px(v, 10), box.bottom - px(v, 6) };
-    text_out(dc, v->font[F_SMALL], RGB(110, 170, 240), L"Посмотреть всё  ›", &more, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    text_out(dc, v->font[F_SMALL], RGB(110, 170, 240), TR(L"Посмотреть всё  ›"), &more, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 }
 
 static void paint_sidebar(const View *v, HDC dc)
@@ -137,7 +138,7 @@ static void paint_sidebar(const View *v, HDC dc)
     fill_rect(dc, &side, C_SIDE);
 
     RECT title = { px(v, 22), px(v, 16), side.right, px(v, 44) };
-    text_out(dc, v->font[F_TITLE], C_TEXT, L"Полка", &title, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    text_out(dc, v->font[F_TITLE], C_TEXT, TR(L"Полка"), &title, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     for (int t = 0; t < TAB_COUNT; t++) {
         RECT r = tab_rect(v, t);
@@ -162,19 +163,19 @@ static void paint_sidebar(const View *v, HDC dc)
 
     /* Горячая клавиша и кнопка «Вид». */
     wchar_t hk[64];
-    StringCchPrintfW(hk, 64, v->hotkey[0] ? (v->hotkey_busy ? L"%s — занято" : L"Открыть: %s") : L"%s",
-                     v->hotkey[0] ? v->hotkey : L"Горячая клавиша выключена");
+    StringCchPrintfW(hk, 64, v->hotkey[0] ? (v->hotkey_busy ? TR(L"%s — занято") : TR(L"Открыть: %s")) : L"%s",
+                     v->hotkey[0] ? v->hotkey : TR(L"Горячая клавиша выключена"));
     RECT hkr = { px(v, 22), px(v, H - 16 - 34 - 30), side.right - px(v, 8), px(v, H - 16 - 40) };
     text_out(dc, v->font[F_SMALL], v->hotkey_busy ? RGB(214, 120, 100) : C_MUTED, hk, &hkr,
              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     RECT b = view_button(v);
     fill_rect(dc, &b, mix_color(C_SIDE, C_BORDER, pulse_level(v, HIT_VIEW, 0, 0)));
     frame_rect(dc, &b, C_BORDER, px(v, 1));
-    text_out(dc, v->font[F_LABEL], C_TEXT, L"Вид  F2", &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    text_out(dc, v->font[F_LABEL], C_TEXT, TR(L"Вид  F2"), &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     b = settings_button(v);
     fill_rect(dc, &b, mix_color(C_SIDE, C_BORDER, pulse_level(v, HIT_SETTINGS, 0, 0)));
     frame_rect(dc, &b, C_BORDER, px(v, 1));
-    text_out(dc, v->font[F_LABEL], C_TEXT, L"Настройки", &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    text_out(dc, v->font[F_LABEL], C_TEXT, TR(L"Настройки"), &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
 static void paint_search(const View *v, HDC dc)
@@ -194,7 +195,7 @@ static void paint_search(const View *v, HDC dc)
         caret.right = caret.left + px(v, 2);
         fill_rect(dc, &caret, C_TEXT);           /* курсор ввода — просто полоска */
     } else {
-        text_out(dc, v->font[F_HEAD], C_MUTED, L"Начни печатать, чтобы найти…", &t, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        text_out(dc, v->font[F_HEAD], C_MUTED, TR(L"Начни печатать, чтобы найти…"), &t, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     }
 }
 
@@ -236,10 +237,10 @@ static void paint_grid(const View *v, HDC dc)
 
     if (n == 0) {
         RECT msg = { g.left, g.top + px(v, 40), g.right, g.top + px(v, 120) };
-        const wchar_t *text = m->query[0] ? L"Ничего не найдено. Backspace — стереть, Esc — очистить поиск."
-                            : pane == TAB_RECENT ? L"Здесь появится то, что ты запускал через полку."
-                            : pane == TAB_NEW ? L"Здесь появится то, что ты скачаешь, — сразу, как только докачается."
-                            : L"Пусто. Перетащи сюда файл или папку мышью — или правая кнопка → «Добавить файл».";
+        const wchar_t *text = m->query[0] ? TR(L"Ничего не найдено. Backspace — стереть, Esc — очистить поиск.")
+                            : pane == TAB_RECENT ? TR(L"Здесь появится то, что ты запускал через полку.")
+                            : pane == TAB_NEW ? TR(L"Здесь появится то, что ты скачаешь, — сразу, как только докачается.")
+                            : TR(L"Пусто. Перетащи сюда файл или папку мышью — или правая кнопка → «Добавить файл».");
         text_out(dc, v->font[F_LABEL], C_MUTED, text, &msg, DT_CENTER | DT_WORDBREAK);
         return;
     }
@@ -365,8 +366,8 @@ static void paint_(const View *v, HDC dc, const RECT *rc)
     RECT foot = { px(v, SIDEBAR + PAD + 4), px(v, H - 32), px(v, W - PAD), px(v, H - 12) };
     text_out(dc, v->font[F_SMALL], v->status[0] ? C_TEXT : C_MUTED,
              v->status[0] ? v->status
-             : v->search ? L"↑↓ выбор  ·  Enter открыть  ·  Tab следующий раздел  ·  правая кнопка — на полку  ·  Esc стереть поиск"
-                         : L"↑↓←→ выбор  ·  Enter запуск  ·  Tab группа  ·  печатай — поиск  ·  Del убрать  ·  Esc закрыть",
+             : v->search ? TR(L"↑↓ выбор  ·  Enter открыть  ·  Tab следующий раздел  ·  правая кнопка — на полку  ·  Esc стереть поиск")
+                         : TR(L"↑↓←→ выбор  ·  Enter запуск  ·  Tab группа  ·  печатай — поиск  ·  Del убрать  ·  Esc закрыть"),
              &foot, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
 
@@ -440,4 +441,4 @@ static DropSpot drop_(const View *v, POINT pt)
     return s;
 }
 
-const Theme THEME_MAIN = { L"Основной", PANES_TABS, open_, close_, size_, paint_, hit_, drop_, per_row_, rows_, result_rows_ };
+const Theme THEME_MAIN = { TR_LATER(L"Основной"), PANES_TABS, open_, close_, size_, paint_, hit_, drop_, per_row_, rows_, result_rows_ };

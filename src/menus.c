@@ -4,6 +4,7 @@
 #include <strsafe.h>
 #include "app.h"
 #include "groups.h"
+#include "lang.h"
 
 enum {
     ID_OPEN = 100, ID_SETTINGS, ID_EXIT, ID_UPDATE_OPEN,
@@ -20,58 +21,58 @@ static void append_main_items(HMENU menu)
 {
     if (app.update) {
         wchar_t update_text[64];
-        StringCchPrintfW(update_text, ARRAYSIZE(update_text), L"Есть обновление: Полка %s…", app.update->version);
+        StringCchPrintfW(update_text, ARRAYSIZE(update_text), TR(L"Есть обновление: Полка %s…"), app.update->version);
         AppendMenuW(menu, MF_STRING, ID_UPDATE_OPEN, update_text);
         SetMenuDefaultItem(menu, ID_UPDATE_OPEN, FALSE);         /* жирным — сразу видно */
         AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     }
     wchar_t open_text[64];
-    StringCchPrintfW(open_text, ARRAYSIZE(open_text), app.view.hotkey[0] ? L"Открыть полку\t%s" : L"Открыть полку",
+    StringCchPrintfW(open_text, ARRAYSIZE(open_text), app.view.hotkey[0] ? TR(L"Открыть полку\t%s") : TR(L"Открыть полку"),
                      app.view.hotkey);
     AppendMenuW(menu, MF_STRING, ID_OPEN, open_text);
-    AppendMenuW(menu, MF_STRING, ID_SETTINGS, L"Настройки…\tF9");
+    AppendMenuW(menu, MF_STRING, ID_SETTINGS, TR(L"Настройки…\tF9"));
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING, ID_EXIT, L"Закрыть полку (значки вернутся на стол)");
+    AppendMenuW(menu, MF_STRING, ID_EXIT, TR(L"Закрыть полку (значки вернутся на стол)"));
 }
 
 static void append_add_items(HMENU menu, int group)
 {
     wchar_t text[80];
-    StringCchPrintfW(text, ARRAYSIZE(text), L"Добавить файл в «%s»…\tF7", group_name(group));
+    StringCchPrintfW(text, ARRAYSIZE(text), TR(L"Добавить файл в «%s»…\tF7"), group_name(group));
     AppendMenuW(menu, MF_STRING, ID_ADD_FILE, text);
-    StringCchPrintfW(text, ARRAYSIZE(text), L"Добавить папку в «%s»…", group_name(group));
+    StringCchPrintfW(text, ARRAYSIZE(text), TR(L"Добавить папку в «%s»…"), group_name(group));
     AppendMenuW(menu, MF_STRING, ID_ADD_FOLDER, text);
 }
 
 static void append_item_items(HMENU menu, const Item *item)
 {
-    AppendMenuW(menu, MF_STRING, ID_ITEM_OPEN, L"Открыть\tEnter");
+    AppendMenuW(menu, MF_STRING, ID_ITEM_OPEN, TR(L"Открыть\tEnter"));
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     for (int g = 0; g < GROUP_COUNT; g++) {
         wchar_t text[48];
-        StringCchPrintfW(text, ARRAYSIZE(text), L"В «%s»\tCtrl+%d", group_name(g), g + 1);
+        StringCchPrintfW(text, ARRAYSIZE(text), TR(L"В «%s»\tCtrl+%d"), group_name(g), g + 1);
         AppendMenuW(menu, MF_STRING, (UINT_PTR)(ID_MOVE_FIRST + g), text);
     }
     CheckMenuRadioItem(menu, ID_MOVE_FIRST, ID_MOVE_FIRST + GROUP_COUNT - 1,
                        (UINT)(ID_MOVE_FIRST + item->group), MF_BYCOMMAND);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     UINT file_only = items_is_file(item) ? 0 : MF_GRAYED;   /* у игры из Steam или Epic адрес, а не файл */
-    AppendMenuW(menu, MF_STRING | file_only, ID_ITEM_LOCATE, L"Показать в папке\tF6");
-    AppendMenuW(menu, MF_STRING | file_only, ID_ITEM_PROPS, L"Свойства");
-    AppendMenuW(menu, MF_STRING, ID_ITEM_REMOVE, L"Убрать с полки\tDel");
+    AppendMenuW(menu, MF_STRING | file_only, ID_ITEM_LOCATE, TR(L"Показать в папке\tF6"));
+    AppendMenuW(menu, MF_STRING | file_only, ID_ITEM_PROPS, TR(L"Свойства"));
+    AppendMenuW(menu, MF_STRING, ID_ITEM_REMOVE, TR(L"Убрать с полки\tDel"));
 }
 
 static void append_row_items(HMENU menu, const Row *row)
 {
-    AppendMenuW(menu, MF_STRING, ID_ROW_OPEN, row->kind == ROW_CALC ? L"Скопировать ответ\tEnter" : L"Открыть\tEnter");
+    AppendMenuW(menu, MF_STRING, ID_ROW_OPEN, row->kind == ROW_CALC ? TR(L"Скопировать ответ\tEnter") : TR(L"Открыть\tEnter"));
     if (row->path[0])
-        AppendMenuW(menu, MF_STRING, ID_ROW_LOCATE, L"Показать в папке");
+        AppendMenuW(menu, MF_STRING, ID_ROW_LOCATE, TR(L"Показать в папке"));
     if (!row->path[0] && row->kind != ROW_SHELF)
         return;
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     for (int g = 0; g < GROUP_COUNT; g++) {
         wchar_t text[64];
-        StringCchPrintfW(text, ARRAYSIZE(text), row->kind == ROW_SHELF ? L"В «%s»\tCtrl+%d" : L"На полку, в «%s»\tCtrl+%d",
+        StringCchPrintfW(text, ARRAYSIZE(text), row->kind == ROW_SHELF ? TR(L"В «%s»\tCtrl+%d") : TR(L"На полку, в «%s»\tCtrl+%d"),
                          group_name(g), g + 1);
         AppendMenuW(menu, MF_STRING, (UINT_PTR)(ID_ROW_PIN_FIRST + g), text);
     }

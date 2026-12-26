@@ -12,6 +12,7 @@
 #include "settings_window.h"
 #include "steam.h"
 #include "version.h"
+#include "lang.h"
 
 typedef enum {
     SID_THEME = 1, SID_ICON_SIZE, SID_GAME_PICTURES, SID_CLASSIC_ICONS, SID_SHOW_STATS, SID_GLAZOK,
@@ -22,17 +23,24 @@ typedef enum {
     SID_UPDATE_AUTO, SID_UPDATE_CHECK,
     SID_AUTOSTART, SID_RESET_GROUPS, SID_EXIT,
     SID_OTHER_GAMES, SID_RESET_ORDER, SID_BACKUP_SAVE, SID_BACKUP_LOAD,   /* новые — в конец: номера старых не меняются */
+    SID_LANGUAGE,
     SID_SEARCH_DIR_FIRST = 100,                   /* + номер своей папки: «не искать здесь» */
 } SettingId;
 
-static const wchar_t *const kSizeNames[] = { L"Маленькие", L"Обычные", L"Крупные" };
+static const wchar_t *const kSizeNames[] = { TR_LATER(L"Маленькие"), TR_LATER(L"Обычные"), TR_LATER(L"Крупные") };
 static const wchar_t *const kCornerNames[] = {
-    L"Выключен", L"Левый верхний", L"Правый верхний", L"Левый нижний", L"Правый нижний",
+    TR_LATER(L"Выключен"), TR_LATER(L"Левый верхний"), TR_LATER(L"Правый верхний"),
+    TR_LATER(L"Левый нижний"), TR_LATER(L"Правый нижний"),
 };
-static const wchar_t *const kDelayNames[] = { L"0,2 сек — быстро", L"0,3 сек — обычно", L"0,6 сек — медленно" };
+static const wchar_t *const kDelayNames[] = {
+    TR_LATER(L"0,2 сек — быстро"), TR_LATER(L"0,3 сек — обычно"), TR_LATER(L"0,6 сек — медленно"),
+};
+/* Названия самих языков не переводятся: «Русский» и «English» поймёт тот, кому они нужны. */
+static const wchar_t *const kLanguageNames[] = { TR_LATER(L"Как в Windows"), NO_TR(L"Русский"), L"English" };
 _Static_assert(ARRAYSIZE(kSizeNames) == ICON_SIZE_COUNT, "название у каждого размера");
 _Static_assert(ARRAYSIZE(kCornerNames) == CORNER_COUNT, "название у каждого угла");
 _Static_assert(ARRAYSIZE(kDelayNames) == CORNER_DELAY_COUNT, "название у каждой задержки");
+_Static_assert(ARRAYSIZE(kLanguageNames) == LANGUAGE_COUNT, "название у каждого выбора языка");
 
 /* ---------- Строки ---------- */
 
@@ -58,93 +66,95 @@ static void button(SettingRows *r, int id, const wchar_t *label, const wchar_t *
 static void look_section(SettingRows *r)
 {
     wchar_t file[MAX_PATH], glazok[MAX_PATH];
-    header(r, L"Внешний вид");
-    choice(r, SID_THEME, L"Вид полки", app.view.theme->name);
-    choice(r, SID_ICON_SIZE, L"Размер значков", kSizeNames[pref_get(PREF_ICON_SIZE)]);
-    choice(r, SID_GAME_PICTURES, L"Картинки игр", pref_on(PREF_GAME_PICTURES) ? L"Значки Steam" : L"Чёткие обложки");
-    toggle(r, SID_OTHER_GAMES, L"Игры из Epic, GOG, Ubisoft и Riot", PREF_OTHER_GAMES);
-    choice(r, SID_CLASSIC_ICONS, L"Значки Классики",
-           pref_text(TEXT_CLASSIC_ICONS, file, MAX_PATH) ? L"Из файла" : L"Свои, в стиле 95");
-    toggle(r, SID_SHOW_STATS, L"Показывать загрузку компьютера", PREF_SHOW_STATS);
+    header(r, TR(L"Внешний вид"));
+    /* Подпись сразу на двух языках: её должен найти и тот, кто нынешнего языка не понимает. */
+    choice(r, SID_LANGUAGE, NO_TR(L"Язык · Language"), TR(kLanguageNames[pref_get(PREF_LANGUAGE)]));
+    choice(r, SID_THEME, TR(L"Вид полки"), TR(app.view.theme->name));
+    choice(r, SID_ICON_SIZE, TR(L"Размер значков"), TR(kSizeNames[pref_get(PREF_ICON_SIZE)]));
+    choice(r, SID_GAME_PICTURES, TR(L"Картинки игр"), pref_on(PREF_GAME_PICTURES) ? TR(L"Значки Steam") : TR(L"Чёткие обложки"));
+    toggle(r, SID_OTHER_GAMES, TR(L"Игры из Epic, GOG, Ubisoft и Riot"), PREF_OTHER_GAMES);
+    choice(r, SID_CLASSIC_ICONS, TR(L"Значки Классики"),
+           pref_text(TEXT_CLASSIC_ICONS, file, MAX_PATH) ? TR(L"Из файла") : TR(L"Свои, в стиле 95"));
+    toggle(r, SID_SHOW_STATS, TR(L"Показывать загрузку компьютера"), PREF_SHOW_STATS);
     glazok_find(&app.items, glazok, MAX_PATH);
     /* Коротко: длинное пояснение в виде DOS не помещается и обрезается с начала. */
-    button(r, SID_GLAZOK, L"«Посмотреть всё» открывает", glazok[0] ? glazok : L"Диспетчер задач");
+    button(r, SID_GLAZOK, TR(L"«Посмотреть всё» открывает"), glazok[0] ? glazok : TR(L"Диспетчер задач"));
 }
 
 static void open_section(SettingRows *r)
 {
     wchar_t text[64];
-    header(r, L"Открытие");
-    StringCchPrintfW(text, ARRAYSIZE(text), app.view.hotkey_busy ? L"%s (занята!)" : L"%s",
+    header(r, TR(L"Открытие"));
+    StringCchPrintfW(text, ARRAYSIZE(text), app.view.hotkey_busy ? TR(L"%s (занята!)") : L"%s",
                      hotkey_label(pref_get(PREF_HOTKEY)));
-    choice(r, SID_HOTKEY, L"Горячая клавиша", text);
-    choice(r, SID_CORNER, L"Угол экрана", kCornerNames[app.corner_setting]);
-    choice(r, SID_CORNER_DELAY, L"Сколько держать мышь в углу", kDelayNames[pref_get(PREF_CORNER_DELAY)]);
+    choice(r, SID_HOTKEY, TR(L"Горячая клавиша"), text);
+    choice(r, SID_CORNER, TR(L"Угол экрана"), TR(kCornerNames[app.corner_setting]));
+    choice(r, SID_CORNER_DELAY, TR(L"Сколько держать мышь в углу"), TR(kDelayNames[pref_get(PREF_CORNER_DELAY)]));
 }
 
 static void games_section(SettingRows *r)
 {
-    header(r, L"Во время игры");
-    toggle(r, SID_QUIET, L"Полка молчит, пока игра на весь экран", PREF_QUIET_GAMES);
-    button(r, SID_DND, L"«Не беспокоить» от самой Windows", L"откроет Параметры");
+    header(r, TR(L"Во время игры"));
+    toggle(r, SID_QUIET, TR(L"Полка молчит, пока игра на весь экран"), PREF_QUIET_GAMES);
+    button(r, SID_DND, TR(L"«Не беспокоить» от самой Windows"), TR(L"откроет Параметры"));
 }
 
 static void desktop_section(SettingRows *r)
 {
     wchar_t text[64];
-    header(r, L"Рабочий стол");
-    toggle(r, SID_HIDE_ICONS, L"Прятать значки на столе", PREF_HIDE_ICONS);
+    header(r, TR(L"Рабочий стол"));
+    toggle(r, SID_HIDE_ICONS, TR(L"Прятать значки на столе"), PREF_HIDE_ICONS);
     /* Del на полке убирает значок с полки (с рабочего стола он не удаляется).
        Эта кнопка возвращает все такие значки обратно. */
     int hidden = items_hidden_count();
     if (app.unhidden_note > 0)
-        StringCchPrintfW(text, ARRAYSIZE(text), L"вернула: %d", app.unhidden_note);
+        StringCchPrintfW(text, ARRAYSIZE(text), TR(L"вернула: %d"), app.unhidden_note);
     else if (hidden > 0)
-        StringCchPrintfW(text, ARRAYSIZE(text), L"убрано: %d", hidden);
+        StringCchPrintfW(text, ARRAYSIZE(text), TR(L"убрано: %d"), hidden);
     else
-        StringCchCopyW(text, ARRAYSIZE(text), L"ничего не убрано");
-    button(r, SID_UNHIDE, L"Вернуть значки, убранные с полки", text);
-    button(r, SID_DESKTOP_FOLDER, L"Открыть папку рабочего стола", NULL);
+        StringCchCopyW(text, ARRAYSIZE(text), TR(L"ничего не убрано"));
+    button(r, SID_UNHIDE, TR(L"Вернуть значки, убранные с полки"), text);
+    button(r, SID_DESKTOP_FOLDER, TR(L"Открыть папку рабочего стола"), NULL);
 }
 
 static void search_section(SettingRows *r)
 {
-    header(r, L"Поиск");
-    toggle(r, SID_CALC, L"Калькулятор", PREF_SEARCH_CALC);
-    toggle(r, SID_WINSET, L"Настройки Windows в поиске", PREF_SEARCH_WINSET);
+    header(r, TR(L"Поиск"));
+    toggle(r, SID_CALC, TR(L"Калькулятор"), PREF_SEARCH_CALC);
+    toggle(r, SID_WINSET, TR(L"Настройки Windows в поиске"), PREF_SEARCH_WINSET);
     search_dirs_load(&app.search_dirs);
     for (int i = 0; i < app.search_dirs.count; i++)
-        button(r, SID_SEARCH_DIR_FIRST + i, L"Не искать в папке", app.search_dirs.path[i]);
-    button(r, SID_SEARCH_ADD, L"Искать ещё в папке…", L"Загрузки, стол и Документы — всегда");
+        button(r, SID_SEARCH_DIR_FIRST + i, TR(L"Не искать в папке"), app.search_dirs.path[i]);
+    button(r, SID_SEARCH_ADD, TR(L"Искать ещё в папке…"), TR(L"Загрузки, стол, Документы — всегда"));
 }
 
 static void update_section(SettingRows *r)
 {
     wchar_t text[64];
-    header(r, L"Обновления");
-    toggle(r, SID_UPDATE_AUTO, L"Проверять самой (раз в 6 часов)", PREF_UPDATE_AUTO);
+    header(r, TR(L"Обновления"));
+    toggle(r, SID_UPDATE_AUTO, TR(L"Проверять самой (раз в 6 часов)"), PREF_UPDATE_AUTO);
     if (app.update)
-        StringCchPrintfW(text, ARRAYSIZE(text), L"есть %s", app.update->version);
+        StringCchPrintfW(text, ARRAYSIZE(text), TR(L"есть %s"), app.update->version);
     else
-        StringCchPrintfW(text, ARRAYSIZE(text), L"у тебя %s", POLKA_VERSION);
-    button(r, SID_UPDATE_CHECK, app.update ? L"Обновить…" : L"Проверить сейчас", text);
+        StringCchPrintfW(text, ARRAYSIZE(text), TR(L"у тебя %s"), POLKA_VERSION);
+    button(r, SID_UPDATE_CHECK, app.update ? TR(L"Обновить…") : TR(L"Проверить сейчас"), text);
 }
 
 /* Полка в файл и обратно — чтобы пережить переустановку Windows. */
 static void backup_section(SettingRows *r)
 {
-    header(r, L"Копия полки");
-    button(r, SID_BACKUP_SAVE, L"Сохранить полку в файл…", L"группы, порядок, настройки");
-    button(r, SID_BACKUP_LOAD, L"Загрузить полку из файла…", L"заменит нынешнюю");
+    header(r, TR(L"Копия полки"));
+    button(r, SID_BACKUP_SAVE, TR(L"Сохранить полку в файл…"), TR(L"группы, порядок, настройки"));
+    button(r, SID_BACKUP_LOAD, TR(L"Загрузить полку из файла…"), TR(L"заменит нынешнюю"));
 }
 
 static void system_section(SettingRows *r)
 {
-    header(r, L"Система");
-    add_row(r, SID_AUTOSTART, SR_TOGGLE, L"Запускать вместе с Windows", NULL, settings_autostart_get());
-    button(r, SID_RESET_GROUPS, L"Разложить по группам заново", L"забыть переносы");
-    button(r, SID_RESET_ORDER, L"Расставить по алфавиту заново", L"забыть свой порядок");
-    button(r, SID_EXIT, L"Закрыть Полку", L"значки вернутся на стол");
+    header(r, TR(L"Система"));
+    add_row(r, SID_AUTOSTART, SR_TOGGLE, TR(L"Запускать вместе с Windows"), NULL, settings_autostart_get());
+    button(r, SID_RESET_GROUPS, TR(L"Разложить по группам заново"), TR(L"забыть переносы"));
+    button(r, SID_RESET_ORDER, TR(L"Расставить по алфавиту заново"), TR(L"забыть свой порядок"));
+    button(r, SID_EXIT, TR(L"Закрыть Полку"), TR(L"значки вернутся на стол"));
     r->rows[r->count - 1].danger = TRUE;
 }
 
@@ -183,8 +193,8 @@ void settings_page_open(void)
 /* «Разложить заново» отменить нельзя — сначала спросить. */
 static void reset_groups(void)
 {
-    if (MessageBoxW(settings_window_hwnd(), L"Забыть все переносы между группами?\n"
-                    L"Значки разложатся заново, как в первый раз.", APP_NAME,
+    if (MessageBoxW(settings_window_hwnd(), TR(L"Забыть все переносы между группами?\n"
+                    L"Значки разложатся заново, как в первый раз."), APP_NAME,
                     MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
         return;
     settings_sub_clear(SUB_GROUPS);
@@ -215,6 +225,10 @@ static BOOL plain_row(int id, int step)
 static void special_row(SettingId id, int step)
 {
     switch (id) {
+    case SID_LANGUAGE:
+        pref_step(PREF_LANGUAGE, step ? step : 1);
+        app_reload_prefs();                          /* надписи есть везде — применяем всё заново */
+        break;
     case SID_THEME:
         shelf_set_theme((int)pref_step(PREF_THEME, step));
         break;

@@ -54,6 +54,7 @@ App app;
 #ifdef POLKA_TEST
 #include <stdio.h>
 #include <stdarg.h>
+#include "lang.h"
 void app_trace(const char *format, ...)
 {
     FILE *f = fopen("polka-trace.txt", "a");
@@ -73,6 +74,7 @@ void app_trace(const char *format, ...)
 
 void app_apply_prefs(void)
 {
+    lang_set(lang_from_choice(pref_get(PREF_LANGUAGE)));
     app.view.icon_size = (int)pref_get(PREF_ICON_SIZE);
     app.corner_setting = (Corner)pref_get(PREF_CORNER);
     corner_set_dwell(kDelayTicks[pref_get(PREF_CORNER_DELAY)]);
@@ -86,9 +88,9 @@ void app_apply_prefs(void)
 static void tray_tip_text(wchar_t *out, size_t cap)
 {
     if (app.view.hotkey[0] && !app.view.hotkey_busy)
-        StringCchPrintfW(out, cap, L"Полка %s — %s", POLKA_VERSION, app.view.hotkey);
+        StringCchPrintfW(out, cap, TR(L"Полка %s — %s"), POLKA_VERSION, app.view.hotkey);
     else
-        StringCchPrintfW(out, cap, L"Полка %s", POLKA_VERSION);
+        StringCchPrintfW(out, cap, TR(L"Полка %s"), POLKA_VERSION);
 }
 
 void app_tray_tip(void)
@@ -127,6 +129,7 @@ void app_reload_prefs(void)
     data_stats_restart();
     data_reload_items();
     settings_page_refresh();
+    update_window_refresh();
 }
 
 /* ---------- Значки рабочего стола ---------- */
@@ -257,8 +260,11 @@ static BOOL on_test_message(UINT msg, WPARAM wp)
         if (!info)
             return TRUE;
         StringCchPrintfW(info->version, ARRAYSIZE(info->version), L"9.9.%u", (unsigned)(wp >> 1));
-        StringCchCopyW(info->notes, ARRAYSIZE(info->notes), L"— Поиск находит файлы в Загрузках и на других дисках\n"
-                                                            L"— Обновление в один клик, с проверкой подписи\n— Мелкие исправления");
+        StringCchCopyW(info->notes, ARRAYSIZE(info->notes),      /* на двух языках, как бывает у выпуска */
+                       NO_TR(L"— Поиск находит файлы в Загрузках и на других дисках\n"
+                             L"— Обновление в один клик, с проверкой подписи\n— Мелкие исправления\n||\n"
+                             L"— Search finds files in Downloads and on other drives\n"
+                             L"— One-click update with a signature check\n— Small fixes"));
         StringCchCopyW(info->exe_url, ARRAYSIZE(info->exe_url), L"https://example.invalid/Polka.exe");
         StringCchCopyW(info->sig_url, ARRAYSIZE(info->sig_url), L"https://example.invalid/Polka.exe.sig2");
         app.update_manual = (wp & 1) != 0;
@@ -453,21 +459,21 @@ static void startup_notes(BOOL updated)
 {
     wchar_t text[200];
     if (!pref_on(PREF_WELCOMED)) {
-        StringCchPrintfW(text, ARRAYSIZE(text), L"Открыть: %s или задержи мышь в левом верхнем углу. "
-                         L"Настройки — правой кнопкой по этому значку.",
-                         app.view.hotkey[0] ? app.view.hotkey : L"значок у часов");
-        tray_note(L"Полка работает", text);
+        StringCchPrintfW(text, ARRAYSIZE(text), TR(L"Открыть: %s или задержи мышь в левом верхнем углу. "
+                         L"Настройки — правой кнопкой по этому значку."),
+                         app.view.hotkey[0] ? app.view.hotkey : TR(L"значок у часов"));
+        tray_note(TR(L"Полка работает"), text);
         pref_set(PREF_WELCOMED, 1);
     }
     if (app.view.hotkey_busy) {
-        StringCchPrintfW(text, ARRAYSIZE(text), L"%s занято другой программой. Выбери другое: правая кнопка по значку → «Настройки…».",
+        StringCchPrintfW(text, ARRAYSIZE(text), TR(L"%s занято другой программой. Выбери другое: правая кнопка по значку → «Настройки…»."),
                          app.view.hotkey);
-        tray_note(L"Горячая клавиша занята", text);
+        tray_note(TR(L"Горячая клавиша занята"), text);
     }
     if (updated) {
         update_cleanup_old();
-        StringCchPrintfW(text, ARRAYSIZE(text), L"Теперь у тебя Полка %s.", POLKA_VERSION);
-        tray_note(L"Полка обновилась", text);
+        StringCchPrintfW(text, ARRAYSIZE(text), TR(L"Теперь у тебя Полка %s."), POLKA_VERSION);
+        tray_note(TR(L"Полка обновилась"), text);
     }
 }
 
@@ -484,6 +490,16 @@ static void dispatch(const MSG *msg)
 #else
     DispatchMessageW(msg);
 #endif
+}
+
+/* Язык при первом запуске версии, которая умеет по-английски. У кого Полка уже
+   стояла (приветствие он видел), тот привык к русскому — у него язык сам не
+   меняется. Новому человеку — как в его Windows. Выбор записывается сразу, поэтому
+   спрашиваем себя об этом один раз. */
+static void language_first_run(void)
+{
+    if (!pref_is_set(PREF_LANGUAGE))
+        pref_set(PREF_LANGUAGE, pref_on(PREF_WELCOMED) ? LANG_CHOICE_RUSSIAN : LANG_CHOICE_WINDOWS);
 }
 
 /* Одна Полка на пользователя. TRUE — запускаемся мы (mutex — наш); FALSE — Полка
@@ -513,9 +529,10 @@ static BOOL start_up(HINSTANCE inst, BOOL updated)
     InitCommonControlsEx(&icc);
 
     app.inst = inst;
+    language_first_run();
     app_apply_prefs();
     if (!create_window()) {
-        MessageBoxW(NULL, L"Не удалось создать окно полки.", APP_NAME, MB_ICONERROR);
+        MessageBoxW(NULL, TR(L"Не удалось создать окно полки."), APP_NAME, MB_ICONERROR);
         return FALSE;
     }
     init_view();

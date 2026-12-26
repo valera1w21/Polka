@@ -15,6 +15,7 @@
 #include "order.h"
 #include "text.h"
 #include "fileicon.h"
+#include "lang.h"
 
 #define MAX_ITEMS 2000
 
@@ -287,7 +288,7 @@ static BOOL add_download(ItemList *list, const Fresh *f)
     item->source = SRC_NEW;
     item->group = GROUP_OTHER;                   /* в Классике и DOS — сверху «Остального» */
     item->time = f->time;
-    StringCchCopyW(item->kind, ARRAYSIZE(item->kind), L"НОВОЕ");
+    StringCchCopyW(item->kind, ARRAYSIZE(item->kind), TR(L"НОВОЕ"));
     return TRUE;
 }
 

@@ -22,18 +22,20 @@ typedef enum {
     PREF_UPDATE_AUTO,     /* проверять обновления самой */
     PREF_WELCOMED,        /* приветствие у часов уже показали */
     PREF_OTHER_GAMES,     /* показывать игры из Epic, GOG, Ubisoft и Riot (games.h) */
+    PREF_LANGUAGE,        /* язык надписей: 0 как в Windows, 1 русский, 2 английский (lang.h) */
     PREF_COUNT
 } Pref;
 
 /* Сколько вариантов у выборов, сами варианты описаны в своих файлах
    (там же стоит проверка, что их столько и есть). */
-enum { THEME_COUNT = 3, ICON_SIZE_COUNT = 3, HOTKEY_COUNT = 4, CORNER_COUNT = 5, CORNER_DELAY_COUNT = 3 };
+enum { THEME_COUNT = 3, ICON_SIZE_COUNT = 3, HOTKEY_COUNT = 4, CORNER_COUNT = 5, CORNER_DELAY_COUNT = 3, LANGUAGE_COUNT = 3 };
 
 DWORD pref_get(Pref p);              /* всегда от 0 до «вариантов − 1» */
 BOOL  pref_on(Pref p);               /* для настроек «да/нет» */
 void  pref_set(Pref p, DWORD value);
 void  pref_toggle(Pref p);
 DWORD pref_step(Pref p, int step);   /* следующий (+1) или прошлый (−1) вариант по кругу; вернёт новый */
+BOOL  pref_is_set(Pref p);           /* FALSE — в реестре её ещё нет, pref_get отдаёт умолчание */
 const wchar_t *pref_name(Pref p);    /* имя в реестре; оно же — в файле сохранённой полки (backup.h) */
 DWORD pref_count(Pref p);            /* сколько у настройки вариантов */
 

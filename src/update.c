@@ -7,6 +7,7 @@
 #include "update.h"
 #include "version.h"
 #include "sysdll.h"
+#include "lang.h"
 
 #define MAX_EXE_BYTES  (32u * 1024 * 1024)   /* больше Полка весить не может */
 #define MAX_JSON_BYTES (512u * 1024)
@@ -337,14 +338,14 @@ static BYTE *http_get(const wchar_t *url, DWORD limit, DWORD *size, BOOL json, c
     BYTE *buf = NULL;
     DWORD got = 0, total = 0, status = 0, len = sizeof status;
     *size = 0;
-    *error = L"Нет связи с GitHub. Проверь интернет.";
+    *error = TR(L"Нет связи с GitHub. Проверь интернет.");
     if (!load_dlls()) {
-        *error = L"В Windows не нашлась winhttp.dll — обновляться нечем.";
+        *error = TR(L"В Windows не нашлась winhttp.dll — обновляться нечем.");
         return NULL;
     }
 
     if (!WinHttpCrackUrl(url, 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS) {
-        *error = L"Странный адрес обновления — не https.";
+        *error = TR(L"Странный адрес обновления — не https.");
         return NULL;
     }
 #ifdef POLKA_TEST
@@ -377,22 +378,22 @@ static BYTE *http_get(const wchar_t *url, DWORD limit, DWORD *size, BOOL json, c
     WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                         WINHTTP_HEADER_NAME_BY_INDEX, &status, &len, WINHTTP_NO_HEADER_INDEX);
     if (status == 404) {
-        *error = L"На GitHub ещё нет ни одного выпуска (или репозиторий закрыт).";
+        *error = TR(L"На GitHub ещё нет ни одного выпуска (или репозиторий закрыт).");
         goto fail;
     }
     if (status == 403 || status == 429) {
-        *error = L"GitHub просит подождать (слишком много запросов). Попробую позже.";
+        *error = TR(L"GitHub просит подождать (слишком много запросов). Попробую позже.");
         goto fail;
     }
     if (status != 200) {
-        *error = L"GitHub ответил ошибкой.";
+        *error = TR(L"GitHub ответил ошибкой.");
         goto fail;
     }
     len = sizeof total;
     WinHttpQueryHeaders(req, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
                         WINHTTP_HEADER_NAME_BY_INDEX, &total, &len, WINHTTP_NO_HEADER_INDEX);
     if (total > limit) {
-        *error = L"Файл обновления подозрительно большой — не качаю.";
+        *error = TR(L"Файл обновления подозрительно большой — не качаю.");
         goto fail;
     }
     buf = malloc(limit + 1);
@@ -405,7 +406,7 @@ static BYTE *http_get(const wchar_t *url, DWORD limit, DWORD *size, BOOL json, c
         if (!avail)
             break;
         if (avail > limit - got) {          /* так, а не got + avail: сумма могла бы переполниться */
-            *error = L"Файл обновления подозрительно большой — не качаю.";
+            *error = TR(L"Файл обновления подозрительно большой — не качаю.");
             goto fail;
         }
         if (!WinHttpReadData(req, buf + got, avail, &read))
@@ -451,7 +452,7 @@ static DWORD WINAPI check_worker(void *param)
 
     if (json && info) {
         if (!update_parse_release((const char *)json, info)) {
-            lp = (LPARAM)L"В последнем выпуске на GitHub нет Polka.exe с подписью (Polka.exe.sig2).";
+            lp = (LPARAM)TR(L"В последнем выпуске на GitHub нет Polka.exe с подписью (Polka.exe.sig2).");
         } else if (update_compare(info->version, POLKA_VERSION) > 0) {
             result = UPDATE_AVAILABLE;
             lp = (LPARAM)info;
@@ -491,10 +492,10 @@ const wchar_t *update_apply(BYTE *exe, DWORD exe_size, const wchar_t *version, c
     BYTE pub[64];
 
     if (!update_public_key(pub))
-        return L"В этой Полке нет ключа подписи — обновлять вслепую не буду.";
+        return TR(L"В этой Полке нет ключа подписи — обновлять вслепую не буду.");
     /* Главное место: файл должен быть подписан твоим ключом. Иначе — мимо. */
     if (sig_size != 64 || !update_verify_version(exe, exe_size, version, sig, pub))
-        return L"Подпись не сошлась! Файл с GitHub не твой или испорчен — ничего не менял.";
+        return TR(L"Подпись не сошлась! Файл с GitHub не твой или испорчен — ничего не менял.");
 
     /* Работающий exe Windows удалить не даёт, а переименовать — даёт.
        Polka.exe → Polka.old.exe, новый → Polka.exe. Старый уберём при следующем запуске. */
@@ -509,17 +510,17 @@ const wchar_t *update_apply(BYTE *exe, DWORD exe_size, const wchar_t *version, c
         CloseHandle(f);
     if (!saved) {
         DeleteFileW(fresh);
-        return L"Не могу записать файл рядом с Polka.exe. Может, она лежит в Program Files? Перенеси папку, например, в Документы.";
+        return TR(L"Не могу записать файл рядом с Polka.exe. Может, она лежит в Program Files? Перенеси папку, например, в Документы.");
     }
     DeleteFileW(old);
     if (!MoveFileExW(self, old, MOVEFILE_REPLACE_EXISTING)) {
         DeleteFileW(fresh);
-        return L"Не получилось отодвинуть старую Полку. Ничего не поменял.";
+        return TR(L"Не получилось отодвинуть старую Полку. Ничего не поменял.");
     }
     if (!MoveFileExW(fresh, self, MOVEFILE_REPLACE_EXISTING)) {
         MoveFileExW(old, self, MOVEFILE_REPLACE_EXISTING);     /* вернуть как было */
         DeleteFileW(fresh);
-        return L"Не получилось поставить новую Полку. Вернул старую.";
+        return TR(L"Не получилось поставить новую Полку. Вернул старую.");
     }
     return NULL;
 }

@@ -3,6 +3,7 @@
 #include <strsafe.h>
 #include "model.h"
 #include "groups.h"
+#include "lang.h"
 
 void model_init(Model *m)
 {
@@ -31,9 +32,9 @@ const wchar_t *model_pane_title(const Model *m, int pane)
     if (m->mode == PANES_GROUPS)
         return group_name(pane);
     switch (pane) {
-    case TAB_NEW:    return L"Новое";
-    case TAB_RECENT: return L"Недавние";
-    case TAB_ALL:    return m->query[0] ? L"Найдено" : L"Все";
+    case TAB_NEW:    return TR(L"Новое");
+    case TAB_RECENT: return TR(L"Недавние");
+    case TAB_ALL:    return m->query[0] ? TR(L"Найдено") : TR(L"Все");
     default:         return group_name(pane - TAB_GAMES);
     }
 }

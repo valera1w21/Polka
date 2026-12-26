@@ -5,6 +5,7 @@
 #include "view.h"
 #include "groups.h"
 #include "prefs.h"
+#include "lang.h"
 
 enum {
     W = 900, H = 500, TITLE_H = 24, SEARCH_Y = 34, SEARCH_H = 22, BOX_Y = 74,
@@ -253,7 +254,7 @@ static void paint_box(const View *v, HDC dc, int g)
     if (m->count[g] == 0) {
         RECT msg = c;
         msg.top += px(v, 20);
-        text_out(dc, v->font[F_TEXT], C_SHADOW, m->query[0] ? L"Ничего не найдено" : L"Пусто", &msg, DT_CENTER | DT_TOP | DT_SINGLELINE);
+        text_out(dc, v->font[F_TEXT], C_SHADOW, m->query[0] ? TR(L"Ничего не найдено") : TR(L"Пусто"), &msg, DT_CENTER | DT_TOP | DT_SINGLELINE);
     }
 }
 
@@ -285,8 +286,8 @@ static void paint_results(const View *v, HDC dc)
     /* шапка колонок — серые «кнопки» */
     int x0 = box.left + px(v, 2), y0 = box.top + px(v, 2), xcol = x0 + px(v, NAME_COL);
     RECT h1 = { x0, y0, xcol, y0 + px(v, LIST_HEAD_H) }, h2 = { xcol, y0, box.right - px(v, 2), h1.bottom };
-    button(v, dc, h1, L"Имя");
-    button(v, dc, h2, L"В папке / что это");
+    button(v, dc, h1, TR(L"Имя"));
+    button(v, dc, h2, TR(L"В папке / что это"));
 
     int rows = result_rows_(v), rh = px(v, LIST_ROW_H);
     for (int k = 0; k < rows && s->scroll + k < s->count; k++) {
@@ -353,13 +354,13 @@ static void paint_(const View *v, HDC dc, const RECT *rc)
     RECT title = { px(v, 3), px(v, 3), px(v, W - 3), px(v, 3 + TITLE_H - 3) };
     fill_rect(dc, &title, C_NAVY);
     RECT tt = { title.left + px(v, 6), title.top, title.right, title.bottom };
-    text_out(dc, v->font[F_BOLD], C_WHITE, L"Полка", &tt, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-    button_pressed(v, dc, settings_button(v), L"Настройки", pulse_level(v, HIT_SETTINGS, 0, 0) > 0);
-    button_pressed(v, dc, view_button(v), L"Вид (F2)", pulse_level(v, HIT_VIEW, 0, 0) > 0);
+    text_out(dc, v->font[F_BOLD], C_WHITE, TR(L"Полка"), &tt, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    button_pressed(v, dc, settings_button(v), TR(L"Настройки"), pulse_level(v, HIT_SETTINGS, 0, 0) > 0);
+    button_pressed(v, dc, view_button(v), TR(L"Вид (F2)"), pulse_level(v, HIT_VIEW, 0, 0) > 0);
     button(v, dc, close_button(v), L"×");
 
     RECT label = { px(v, MARGIN), px(v, SEARCH_Y), px(v, MARGIN + 50), px(v, SEARCH_Y + SEARCH_H) };
-    text_out(dc, v->font[F_TEXT], C_TEXT, L"Поиск:", &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    text_out(dc, v->font[F_TEXT], C_TEXT, TR(L"Поиск:"), &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     RECT field = { px(v, MARGIN + 52), px(v, SEARCH_Y), px(v, W / 2), px(v, SEARCH_Y + SEARCH_H) };
     fill_rect(dc, &field, C_WHITE);
     bevel(v, dc, field, FALSE);
@@ -370,7 +371,7 @@ static void paint_(const View *v, HDC dc, const RECT *rc)
     text_out(dc, v->font[F_TEXT], C_TEXT, q, &ft, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     if (v->hotkey[0]) {
         wchar_t hk[64];
-        StringCchPrintfW(hk, 64, v->hotkey_busy ? L"%s — занято другой программой" : L"Открыть: %s", v->hotkey);
+        StringCchPrintfW(hk, 64, v->hotkey_busy ? TR(L"%s — занято другой программой") : TR(L"Открыть: %s"), v->hotkey);
         RECT hr = { px(v, W / 2 + 10), px(v, SEARCH_Y), px(v, W - MARGIN), px(v, SEARCH_Y + SEARCH_H) };
         text_out(dc, v->font[F_TEXT], C_TEXT, hk, &hr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
     }
@@ -384,14 +385,14 @@ static void paint_(const View *v, HDC dc, const RECT *rc)
     RECT status = { px(v, 4), px(v, H - STATUS_H - 2), px(v, W - 4), px(v, H - 4) };
     if (v->stats) {
         /* Справа в строке состояния — три окошка: ЦП, Память, Видео (щелчок — «Глазок»). */
-        static const wchar_t *const kNames[3] = { L"ЦП", L"Память", L"Видео" };
+        static const wchar_t *const kNames[3] = { TR_LATER(L"ЦП"), TR_LATER(L"Память"), TR_LATER(L"Видео") };
         int values[3] = { v->stats->cpu, v->stats->ram, v->stats->gpu };
         for (int i = 0; i < 3; i++) {
             RECT pane = stat_pane(v, i);
             bevel(v, dc, pane, FALSE);
             wchar_t value[16], text[40];
             stat_text(values[i], value, 16);
-            StringCchPrintfW(text, 40, L"%s: %s", kNames[i], value);
+            StringCchPrintfW(text, 40, L"%s: %s", TR(kNames[i]), value);
             RECT pt = pane;
             InflateRect(&pt, -px(v, 4), 0);
             text_out(dc, v->font[F_TEXT], C_TEXT, text, &pt, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
@@ -403,8 +404,8 @@ static void paint_(const View *v, HDC dc, const RECT *rc)
     InflateRect(&st, -px(v, 6), 0);
     text_out(dc, v->font[F_TEXT], C_TEXT,
              v->status[0] ? v->status
-             : v->search ? L"Стрелки — выбор    Enter — открыть    Tab — следующий раздел    Правая кнопка — на полку    Esc — стереть поиск"
-                         : L"Стрелки — выбор    Enter — запуск    Tab — группа    Буквы — поиск    Del — убрать    Esc — закрыть",
+             : v->search ? TR(L"Стрелки — выбор    Enter — открыть    Tab — следующий раздел    Правая кнопка — на полку    Esc — стереть поиск")
+                         : TR(L"Стрелки — выбор    Enter — запуск    Tab — группа    Буквы — поиск    Del — убрать    Esc — закрыть"),
              &st, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
 
@@ -475,4 +476,4 @@ static DropSpot drop_(const View *v, POINT pt)
     return s;
 }
 
-const Theme THEME_CLASSIC = { L"Классика", PANES_GROUPS, open_, close_, size_, paint_, hit_, drop_, per_row_, rows_, result_rows_ };
+const Theme THEME_CLASSIC = { TR_LATER(L"Классика"), PANES_GROUPS, open_, close_, size_, paint_, hit_, drop_, per_row_, rows_, result_rows_ };

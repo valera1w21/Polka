@@ -1,8 +1,10 @@
 #include "prefs.h"
 #include "settings.h"
 #include "trigger.h"
+#include "lang.h"
 
 _Static_assert(CORNER_COUNT == CORNER_BOTTOM_RIGHT + 1, "углов — столько же, сколько в Corner");
+_Static_assert(LANGUAGE_COUNT == LANG_CHOICE_COUNT, "выборов языка — столько же, сколько в lang.h");
 
 typedef struct {
     const wchar_t *name;      /* имя в реестре — не менять, иначе у всех сбросится настройка */
@@ -25,6 +27,7 @@ static const PrefInfo kPrefs[PREF_COUNT] = {
     [PREF_UPDATE_AUTO]   = { L"UpdateCheck",           1, 2 },
     [PREF_WELCOMED]      = { L"Welcomed",              0, 2 },
     [PREF_OTHER_GAMES]   = { L"OtherLauncherGames",    1, 2 },
+    [PREF_LANGUAGE]      = { L"Language",              LANG_CHOICE_WINDOWS, LANGUAGE_COUNT },
 };
 
 static const wchar_t *const kTextPrefs[TEXT_PREF_COUNT] = {
@@ -58,6 +61,9 @@ DWORD pref_step(Pref p, int step)
     pref_set(p, (DWORD)next);
     return (DWORD)next;
 }
+
+/* Такого числа настройка хранить не может — значит, вернулось именно «в реестре пусто». */
+BOOL pref_is_set(Pref p) { return settings_get(kPrefs[p].name, kPrefs[p].count) != kPrefs[p].count; }
 
 const wchar_t *pref_name(Pref p)  { return kPrefs[p].name; }
 DWORD          pref_count(Pref p) { return kPrefs[p].count; }

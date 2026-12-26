@@ -6,12 +6,13 @@
 #include "pick.h"
 #include "prefs.h"
 #include "winsettings.h"
+#include "lang.h"
 
 static BOOL looks_like_glazok(const Item *it)
 {
     const wchar_t *file = wcsrchr(it->path, L'\\');
     file = file ? file + 1 : it->path;
-    return StrStrIW(it->name, L"Глазок") || StrStrIW(it->name, L"Glazok") || StrStrIW(file, L"glazok");
+    return StrStrIW(it->name, NO_TR(L"Глазок")) || StrStrIW(it->name, L"Glazok") || StrStrIW(file, L"glazok");
 }
 
 void glazok_find(const ItemList *shelf, wchar_t *out, size_t cap)
@@ -41,7 +42,7 @@ void glazok_open(const ItemList *shelf)
 BOOL glazok_choose(HWND owner)
 {
     wchar_t path[MAX_PATH];
-    if (!pick_file(owner, L"Где лежит «Глазок»", L"Программы (*.exe)\0*.exe\0Все файлы\0*.*\0", FALSE, path))
+    if (!pick_file(owner, TR(L"Где лежит «Глазок»"), TR(L"Программы (*.exe)\0*.exe\0Все файлы\0*.*\0"), FALSE, path))
         return FALSE;
     pref_set_text(TEXT_GLAZOK, path);
     return TRUE;

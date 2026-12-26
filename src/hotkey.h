@@ -4,7 +4,7 @@
 #pragma once
 #include <windows.h>
 
-const wchar_t *hotkey_label(DWORD index);   /* «Alt+`», …, «Без горячей клавиши» */
+const wchar_t *hotkey_label(DWORD index);   /* «Alt+`», …, «Без горячей клавиши» — на нынешнем языке */
 BOOL hotkey_is_none(DWORD index);           /* «Без горячей клавиши» */
 
 /* Снять старое сочетание окна и поставить новое (id — номер для WM_HOTKEY).

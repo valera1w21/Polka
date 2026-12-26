@@ -6,6 +6,7 @@
 #include "smooth.h"
 #include "ui.h"
 #include "sysdll.h"
+#include "lang.h"
 
 /* ================= Общее: состояние, тексты, кнопки ================= */
 
@@ -18,6 +19,7 @@ static struct {
     UpdateInfo info;
     int        dpi, style, state, percent, hover, scale;
     wchar_t    error[256];
+    wchar_t    notes[ARRAYSIZE(((UpdateInfo *)0)->notes)];   /* «что нового» на нынешнем языке */
     HFONT      font[4];          /* шрифты текущего вида */
 } w;
 
@@ -36,42 +38,44 @@ static BOOL has_button(int which)
 static const wchar_t *button_label(int which)
 {
     if (which == B_SKIP)
-        return L"Пропустить эту версию";
+        return TR(L"Пропустить эту версию");
     if (w.state == S_ASK)
-        return which == B_MAIN ? L"Обновить" : L"Позже";
+        return which == B_MAIN ? TR(L"Обновить") : TR(L"Позже");
     if (w.state == S_DONE)
-        return which == B_MAIN ? L"Перезапустить" : L"Потом";
-    return L"Закрыть";
+        return which == B_MAIN ? TR(L"Перезапустить") : TR(L"Потом");
+    return TR(L"Закрыть");
 }
 
 static const wchar_t *title_text(void)
 {
-    return w.state == S_DONE   ? L"Обновление готово"
-         : w.state == S_FAILED ? L"Не получилось обновить"
-         : w.state == S_WORK   ? L"Обновляю Полку…"
-                               : L"Есть обновление";
+    return w.state == S_DONE   ? TR(L"Обновление готово")
+         : w.state == S_FAILED ? TR(L"Не получилось обновить")
+         : w.state == S_WORK   ? TR(L"Обновляю Полку…")
+                               : TR(L"Есть обновление");
 }
 
 static void versions_text(wchar_t *out, size_t cap)
 {
-    StringCchPrintfW(out, cap, L"Полка %s  →  %s", POLKA_VERSION, w.info.version);
+    StringCchPrintfW(out, cap, TR(L"Полка %s  →  %s"), POLKA_VERSION, w.info.version);
 }
 
 static void work_text(wchar_t *out, size_t cap)
 {
     if (w.percent >= 96)
-        StringCchCopyW(out, cap, L"Проверяю подпись…");
+        StringCchCopyW(out, cap, TR(L"Проверяю подпись…"));
     else
-        StringCchPrintfW(out, cap, L"Качаю с GitHub…  %d%%", w.percent);
+        StringCchPrintfW(out, cap, TR(L"Качаю с GitHub…  %d%%"), w.percent);
 }
 
 static const wchar_t *body_text(void)
 {
-    if (w.state == S_ASK)
-        return w.info.notes[0] ? w.info.notes : L"Описания нет — просто новая версия.";
+    if (w.state == S_ASK) {
+        lang_notes(w.info.notes, w.notes, ARRAYSIZE(w.notes));   /* у выпуска текст бывает на двух языках */
+        return w.notes[0] ? w.notes : TR(L"Описания нет — просто новая версия.");
+    }
     if (w.state == S_DONE)
-        return L"Подпись сошлась, новая Полка на месте. «Перезапустить» — займёт секунду. "
-               L"Или «Потом»: обновится при следующем запуске.";
+        return TR(L"Подпись сошлась, новая Полка на месте. «Перезапустить» — займёт секунду. "
+               L"Или «Потом»: обновится при следующем запуске.");
     if (w.state == S_FAILED)
         return w.error;
     return L"";
@@ -160,7 +164,7 @@ static void main_paint(HDC dc)
     } else {
         if (w.state == S_ASK) {
             RECT head = { in.left, in.top, in.right, in.top + px(20) };
-            text(dc, small, UI_MUTED, L"Что нового", head, DT_LEFT | DT_SINGLELINE);
+            text(dc, small, UI_MUTED, TR(L"Что нового"), head, DT_LEFT | DT_SINGLELINE);
             in.top += px(24);
         }
         text(dc, body, w.state == S_FAILED ? UI_BAD : UI_TEXT, body_text(), in,
@@ -229,7 +233,7 @@ static void classic_paint(HDC dc)
     RECT title = { px(3), px(3), px(C_W - 3), px(3 + C_TITLE) };
     fill(dc, title, C_NAVY, 0);
     RECT tt = { title.left + px(6), title.top, title.right, title.bottom };
-    text(dc, bold, C_LIGHT, L"Обновление Полки", tt, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    text(dc, bold, C_LIGHT, TR(L"Обновление Полки"), tt, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     if (w.state != S_WORK) {
         RECT x = classic_button(B_CLOSE);
         fill(dc, x, C_FACE, 0);
@@ -260,13 +264,13 @@ static void classic_paint(HDC dc)
     RECT head = { px(60), px(36), px(C_W - 12), px(52) };
     text(dc, bold, C_TEXT, title_text(), head, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     wchar_t versions[96];
-    StringCchPrintfW(versions, 96, L"Сейчас у тебя %s, новая — %s", POLKA_VERSION, w.info.version);
+    StringCchPrintfW(versions, 96, TR(L"Сейчас у тебя %s, новая — %s"), POLKA_VERSION, w.info.version);
     RECT ver = { px(60), px(52), px(C_W - 12), px(68) };
     text(dc, body, C_TEXT, versions, ver, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     if (w.state == S_ASK) {
         RECT label = { px(12), px(78), px(C_W - 12), px(92) };
-        text(dc, body, C_TEXT, L"Что нового:", label, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        text(dc, body, C_TEXT, TR(L"Что нового:"), label, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     }
     RECT box = { px(12), px(w.state == S_ASK ? 94 : 80), px(C_W - 12), px(C_H - 46) };
     if (w.state == S_WORK) {
@@ -310,7 +314,7 @@ enum { BLACK = UI_VGA_BLACK, BLUE = UI_VGA_BLUE, CYAN = UI_VGA_CYAN, RED = UI_VG
 
 static void dos_label(int which, wchar_t *out, size_t cap)
 {
-    StringCchPrintfW(out, cap, L"[ %s ]", which == B_SKIP ? L"Пропустить" : button_label(which));
+    StringCchPrintfW(out, cap, L"[ %s ]", which == B_SKIP ? TR(L"Пропустить") : button_label(which));
 }
 
 /* Где кнопка в клетках: «[ Обновить ]  [ Позже ]      [ Пропустить ]». */
@@ -367,7 +371,7 @@ static void dos_build(UiCells *c)
             put(c, 7, 3 + i, i < filled ? L"█" : L"░", 1, i < filled ? YELLOW : BCYAN, BLUE);
     } else {
         if (w.state == S_ASK)
-            put(c, 4, 3, L"Что нового:", -1, WHITE, BLUE);
+            put(c, 4, 3, TR(L"Что нового:"), -1, WHITE, BLUE);
         ui_cells_wrap(c, w.state == S_ASK ? 5 : 4, 3, inner - 4, 6, body_text(), w.state == S_FAILED ? YELLOW : LGREEN, BLUE);
     }
 
@@ -382,7 +386,7 @@ static void dos_build(UiCells *c)
         put(c, D_BUTTONS_ROW, col, label, -1, hot ? BLACK : WHITE, hot ? CYAN : BLUE);
     }
     if (w.state != S_WORK)
-        put(c, D_ROWS - 1, 3, L" Enter — да · Esc — позже ", -1, BCYAN, BLUE);
+        put(c, D_ROWS - 1, 3, TR(L" Enter — да · Esc — позже "), -1, BCYAN, BLUE);
 }
 
 static void dos_paint(HDC dc)
@@ -557,6 +561,9 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT m, WPARAM wp, LPARAM lp)
     return DefWindowProcW(hwnd, m, wp, lp);
 }
 
+/* Под этим названием окно видно в панели задач. */
+static const wchar_t *window_title(void) { return TR(L"Полка — обновление"); }
+
 void update_window_show(HINSTANCE inst, HWND owner, UINT msg, const UpdateInfo *info, int dpi, int style,
                         BOOL activate)
 {
@@ -568,7 +575,7 @@ void update_window_show(HINSTANCE inst, HWND owner, UINT msg, const UpdateInfo *
     w.hover = B_NONE;
     w.dpi = dpi ? dpi : 96;
     if (!w.hwnd) {
-        w.hwnd = CreateWindowExW(WS_EX_TOPMOST, L"Polka.Update", L"Полка — обновление", WS_POPUP,
+        w.hwnd = CreateWindowExW(WS_EX_TOPMOST, L"Polka.Update", window_title(), WS_POPUP,
                                  0, 0, 100, 100, NULL, NULL, inst, NULL);
         if (!w.hwnd)
             return;
@@ -590,6 +597,14 @@ void update_window_set_style(int style)
         apply_style(style);
 }
 
+void update_window_refresh(void)
+{
+    if (!w.hwnd)
+        return;
+    SetWindowTextW(w.hwnd, window_title());
+    InvalidateRect(w.hwnd, NULL, FALSE);
+}
+
 void update_window_progress(int percent)
 {
     if (!w.hwnd)
@@ -604,7 +619,7 @@ void update_window_finished(BOOL ok, const wchar_t *error)
     if (!w.hwnd)
         return;
     w.state = ok ? S_DONE : S_FAILED;
-    StringCchCopyW(w.error, ARRAYSIZE(w.error), error ? error : L"Что-то пошло не так.");
+    StringCchCopyW(w.error, ARRAYSIZE(w.error), error ? error : TR(L"Что-то пошло не так."));
     w.hover = B_NONE;
     InvalidateRect(w.hwnd, NULL, FALSE);
     SetForegroundWindow(w.hwnd);

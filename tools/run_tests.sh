@@ -1,5 +1,5 @@
 #!/bin/bash
-# Собрать и прогнать проверки из test/ (test_*.c):
+# Собрать и прогнать проверки из test/ (test_*.c) и сверить перевод:
 #     bash tools/run_tests.sh
 # На Windows (Git Bash) проверки запускаются как есть, на Linux — через Wine
 # (так же их гоняет GitHub при каждом изменении: .github/workflows/tests.yml).
@@ -29,6 +29,17 @@ mkdir -p build/test
 $Z rc /nologo /i res /fo build/test/app.res res/app.rc
 
 failed=0
+
+# Перевод: у каждой надписи есть английская пара, вставки сходятся (tools/check_lang.py).
+PY="${PYTHON:-python3}"
+command -v "$PY" >/dev/null 2>&1 || PY=python
+echo "== перевод"
+if command -v "$PY" >/dev/null 2>&1; then
+    "$PY" tools/check_lang.py | sed 's/^/   /' || failed=1
+else
+    echo "   пропущено: нет Python (на GitHub эта проверка идёт всегда)"
+fi
+
 for t in test/test_*.c; do
     name=$(basename "$t" .c)
     echo "== $name"

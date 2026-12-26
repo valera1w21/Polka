@@ -2,13 +2,14 @@
 #include <wchar.h>
 #include "classify.h"
 #include "groups.h"
+#include "lang.h"
 
 const wchar_t *group_name(int group)
 {
     switch (group) {
-    case GROUP_GAMES: return L"Игры";
-    case GROUP_CODE:  return L"Код";
-    default:          return L"Остальное";
+    case GROUP_GAMES: return TR(L"Игры");
+    case GROUP_CODE:  return TR(L"Код");
+    default:          return TR(L"Остальное");
     }
 }
 

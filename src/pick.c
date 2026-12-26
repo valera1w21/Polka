@@ -4,13 +4,14 @@
 #include <shobjidl.h>
 #include <strsafe.h>
 #include "pick.h"
+#include "lang.h"
 
 BOOL pick_file(HWND owner, const wchar_t *title, const wchar_t *filter, BOOL keep_shortcut, wchar_t *out)
 {
     OPENFILENAMEW ofn = { .lStructSize = sizeof ofn };
     out[0] = 0;
     ofn.hwndOwner = owner;
-    ofn.lpstrFilter = filter ? filter : L"Все файлы\0*.*\0";
+    ofn.lpstrFilter = filter ? filter : TR(L"Все файлы\0*.*\0");
     ofn.lpstrFile = out;
     ofn.nMaxFile = MAX_PATH;
     ofn.lpstrTitle = title;
@@ -27,7 +28,7 @@ BOOL pick_save_file(HWND owner, const wchar_t *title, const wchar_t *filter, con
     OPENFILENAMEW ofn = { .lStructSize = sizeof ofn };
     StringCchCopyW(out, MAX_PATH, suggested ? suggested : L"");
     ofn.hwndOwner = owner;
-    ofn.lpstrFilter = filter ? filter : L"Все файлы\0*.*\0";
+    ofn.lpstrFilter = filter ? filter : TR(L"Все файлы\0*.*\0");
     ofn.lpstrFile = out;
     ofn.nMaxFile = MAX_PATH;
     ofn.lpstrTitle = title;

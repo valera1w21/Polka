@@ -10,16 +10,22 @@
 #include "groups.h"
 #include "vga_font.h"
 #include "ui.h"
+#include "lang.h"
 
 enum { COLS = 80, LINES = 25, ITEM_ROW = 3, ITEMS = 17, KIND_W = 7 };
 enum { BLACK = 0, BLUE = 1, CYAN = 3, MAGENTA = 5, GREY = 7, LGREEN = 10, BCYAN = 11, YELLOW = 14, WHITE = 15 };
 
 static const int kPanelX[GROUP_COUNT] = { 0, 27, 53 };
 static const int kPanelW[GROUP_COUNT] = { 27, 26, 27 };
-static const wchar_t *const kPath[GROUP_COUNT] = { L"C:\\ПОЛКА\\ИГРЫ", L"C:\\ПОЛКА\\КОД", L"C:\\ПОЛКА\\ПРОЧЕЕ" };
-static const wchar_t kMenu[] = L"  Полка    Вид    Группа    Поиск    Настройки";
+/* Надписи стоят по клеткам, поэтому и в переводе (lang_en.h) у них своя длина: подпись
+   клавиши — не длиннее шести букв, слова меню — на тех же местах, что и в kMenuHits. */
+static const wchar_t *const kPath[GROUP_COUNT] = {
+    TR_LATER(L"C:\\ПОЛКА\\ИГРЫ"), TR_LATER(L"C:\\ПОЛКА\\КОД"), TR_LATER(L"C:\\ПОЛКА\\ПРОЧЕЕ"),
+};
+static const wchar_t kMenu[] = TR_LATER(L"  Полка    Вид    Группа    Поиск    Настройки");
 static const wchar_t *const kKeys[10] = {
-    L"Помощь", L"Вид", L"Поиск", L"Группа", L"Пуск", L"Папка", L"Добав", L"Убрать", L"Настр", L"Выход",
+    TR_LATER(L"Помощь"), TR_LATER(L"Вид"), TR_LATER(L"Поиск"), TR_LATER(L"Группа"), TR_LATER(L"Пуск"),
+    TR_LATER(L"Папка"), TR_LATER(L"Добав"), TR_LATER(L"Убрать"), TR_LATER(L"Настр"), TR_LATER(L"Выход"),
 };
 
 static void open_(View *v)
@@ -47,7 +53,7 @@ static void build_panel(const View *v, UiCells *s, int g)
     ui_cells_repeat(s, 1, x + 1, L'═', inner, BCYAN, BLUE);
     ui_cells_put(s, 1, x + w - 1, L"╗", 1, BCYAN, BLUE);
     wchar_t title[40];
-    StringCchPrintfW(title, 40, L" %s ", kPath[g]);
+    StringCchPrintfW(title, 40, L" %s ", TR(kPath[g]));
     int tl = lstrlenW(title);
     if (target && v->drag.pos < 0)                           /* «ляжет в эту панель» — заголовок жёлтым */
         ui_cells_put(s, 1, x + 1 + (inner - tl) / 2, title, -1, BLACK, YELLOW);
@@ -55,9 +61,9 @@ static void build_panel(const View *v, UiCells *s, int g)
         ui_cells_put(s, 1, x + 1 + (inner - tl) / 2, title, -1, active ? BLACK : BCYAN, active ? CYAN : BLUE);
 
     ui_cells_put(s, 2, x, L"║", 1, BCYAN, BLUE);
-    ui_cells_center(s, 2, x + 1, L"Имя", name_w, YELLOW, BLUE);
+    ui_cells_center(s, 2, x + 1, TR(L"Имя"), name_w, YELLOW, BLUE);
     ui_cells_put(s, 2, x + 1 + name_w, L"│", 1, BCYAN, BLUE);
-    ui_cells_center(s, 2, x + 2 + name_w, L"Тип", KIND_W, YELLOW, BLUE);
+    ui_cells_center(s, 2, x + 2 + name_w, TR(L"Тип"), KIND_W, YELLOW, BLUE);
     ui_cells_put(s, 2, x + w - 1, L"║", 1, BCYAN, BLUE);
 
     for (int r = 0; r < ITEMS; r++) {
@@ -93,13 +99,14 @@ static void build_panel(const View *v, UiCells *s, int g)
     ui_cells_put(s, 21, x, L"║", 1, BCYAN, BLUE);
     ui_cells_put(s, 21, x + 1, L"", inner, BCYAN, BLUE);
     int k = active ? m->pos : 0;
+    wchar_t cnt[16];
+    StringCchPrintfW(cnt, 16, TR(L"%d шт."), m->count[g]);
+    int cnt_len = lstrlenW(cnt);                             /* «8 шт.» и «8 items» разной длины */
     if (k < m->count[g]) {
         const Item *it = &v->list->items[m->idx[g][k]];
-        ui_cells_put(s, 21, x + 1, it->name, inner - 8, BCYAN, BLUE);
+        ui_cells_put(s, 21, x + 1, it->name, inner - cnt_len - 2, BCYAN, BLUE);
     }
-    wchar_t cnt[16];
-    StringCchPrintfW(cnt, 16, L"%d шт.", m->count[g]);
-    ui_cells_put(s, 21, x + 1 + inner - lstrlenW(cnt), cnt, -1, BCYAN, BLUE);
+    ui_cells_put(s, 21, x + 1 + inner - cnt_len, cnt, -1, BCYAN, BLUE);
     ui_cells_put(s, 21, x + w - 1, L"║", 1, BCYAN, BLUE);
 
     ui_cells_put(s, 22, x, L"╚", 1, BCYAN, BLUE);
@@ -120,14 +127,14 @@ static void build_results(const View *v, UiCells *s)
     ui_cells_put(s, 1, 0, L"╔", 1, BCYAN, BLUE);
     ui_cells_repeat(s, 1, 1, L'═', inner, BCYAN, BLUE);
     ui_cells_put(s, 1, COLS - 1, L"╗", 1, BCYAN, BLUE);
-    StringCchPrintfW(title, COLS + 1, L" Поиск: %s ", v->model.query);
+    StringCchPrintfW(title, COLS + 1, TR(L" Поиск: %s "), v->model.query);
     int tl = lstrlenW(title) > inner ? inner : lstrlenW(title);
     ui_cells_put(s, 1, 1 + (inner - tl) / 2, title, tl, BLACK, CYAN);
 
     ui_cells_put(s, 2, 0, L"║", 1, BCYAN, BLUE);
-    ui_cells_center(s, 2, 1, L"Имя", RES_NAME_W, YELLOW, BLUE);
+    ui_cells_center(s, 2, 1, TR(L"Имя"), RES_NAME_W, YELLOW, BLUE);
     ui_cells_put(s, 2, 1 + RES_NAME_W, L"│", 1, BCYAN, BLUE);
-    ui_cells_center(s, 2, 2 + RES_NAME_W, L"Где / что это", detail_w, YELLOW, BLUE);
+    ui_cells_center(s, 2, 2 + RES_NAME_W, TR(L"Где / что это"), detail_w, YELLOW, BLUE);
     ui_cells_put(s, 2, COLS - 1, L"║", 1, BCYAN, BLUE);
 
     for (int k = 0; k < ITEMS; k++) {
@@ -181,7 +188,10 @@ static void build_results(const View *v, UiCells *s)
 
     ui_cells_put(s, 21, 0, L"║", 1, BCYAN, BLUE);
     const Row *cur = search_selected(sr);
-    ui_cells_put(s, 21, 1, cur ? (cur->path[0] ? cur->path : cur->section == SEC_SETTINGS ? cur->target : cur->detail) : L"Ничего не найдено", inner, BCYAN, BLUE);
+    const wchar_t *about = !cur ? TR(L"Ничего не найдено")       /* внизу — где лежит выбранное */
+                         : cur->path[0] ? cur->path
+                         : cur->section == SEC_SETTINGS ? cur->target : cur->detail;
+    ui_cells_put(s, 21, 1, about, inner, BCYAN, BLUE);
     ui_cells_put(s, 21, COLS - 1, L"║", 1, BCYAN, BLUE);
 
     ui_cells_put(s, 22, 0, L"╚", 1, BCYAN, BLUE);
@@ -198,8 +208,8 @@ static void build(const View *v, UiCells *s)
     GetLocalTime(&t);
     wchar_t right[64];
     StringCchPrintfW(right, 64, L"%s%s  %02u:%02u ", v->hotkey[0] ? v->hotkey : L"",
-                     v->hotkey_busy ? L" занято" : L"", t.wHour, t.wMinute);
-    ui_cells_put(s, 0, 0, kMenu, COLS, BLACK, CYAN);
+                     v->hotkey_busy ? TR(L" занято") : L"", t.wHour, t.wMinute);
+    ui_cells_put(s, 0, 0, TR(kMenu), COLS, BLACK, CYAN);
     ui_cells_put(s, 0, COLS - lstrlenW(right), right, -1, BLACK, CYAN);
 
     if (v->search)
@@ -214,7 +224,7 @@ static void build(const View *v, UiCells *s)
     if (v->status[0]) {
         ui_cells_put(s, 23, 0, v->status, COLS, WHITE, BLACK);
     } else {
-        StringCchPrintfW(cmd, COLS + 1, L"C:\\ПОЛКА>%s", v->model.query);
+        StringCchPrintfW(cmd, COLS + 1, TR(L"C:\\ПОЛКА>%s"), v->model.query);
         ui_cells_put(s, 23, 0, cmd, -1, GREY, BLACK);
         ui_cells_put(s, 23, lstrlenW(cmd), L"_", 1, WHITE, BLACK);
     }
@@ -224,7 +234,7 @@ static void build(const View *v, UiCells *s)
         stat_text(v->stats->cpu, c, 8);
         stat_text(v->stats->ram, r, 8);
         stat_text(v->stats->gpu, g, 8);
-        StringCchPrintfW(line, 48, L"ЦП %s  ОЗУ %s  ГП %s ", c, r, g);
+        StringCchPrintfW(line, 48, TR(L"ЦП %s  ОЗУ %s  ГП %s "), c, r, g);
         ui_cells_put(s, 23, COLS - lstrlenW(line), line, -1, BCYAN, BLACK);
     }
 
@@ -233,7 +243,7 @@ static void build(const View *v, UiCells *s)
         StringCchPrintfW(num, 4, L"%d", i + 1);
         int col = i * 8, nl = lstrlenW(num);
         ui_cells_put(s, 24, col, num, -1, GREY, BLACK);
-        ui_cells_put(s, 24, col + nl, kKeys[i], 8 - nl, BLACK, CYAN);
+        ui_cells_put(s, 24, col + nl, TR(kKeys[i]), 8 - nl, BLACK, CYAN);
     }
 }
 
@@ -254,12 +264,14 @@ static Hit hit_(const View *v, POINT pt)
 
     if (row == 0) {
         static const struct { const wchar_t *word; HitKind kind; int key; } kMenuHits[] = {
-            { L"Полка", HIT_KEY, 9 }, { L"Вид", HIT_VIEW, 0 }, { L"Группа", HIT_KEY, 4 },
-            { L"Поиск", HIT_KEY, 3 }, { L"Настройки", HIT_SETTINGS, 0 },
+            { TR_LATER(L"Полка"), HIT_KEY, 9 }, { TR_LATER(L"Вид"), HIT_VIEW, 0 }, { TR_LATER(L"Группа"), HIT_KEY, 4 },
+            { TR_LATER(L"Поиск"), HIT_KEY, 3 }, { TR_LATER(L"Настройки"), HIT_SETTINGS, 0 },
         };
+        const wchar_t *menu = TR(kMenu);             /* слова ищем в той строке, что на экране */
         for (size_t i = 0; i < ARRAYSIZE(kMenuHits); i++) {
-            int at = (int)(wcsstr(kMenu, kMenuHits[i].word) - kMenu);
-            if (col >= at && col < at + lstrlenW(kMenuHits[i].word)) {
+            const wchar_t *word = TR(kMenuHits[i].word), *found = wcsstr(menu, word);
+            int at = found ? (int)(found - menu) : -1;
+            if (at >= 0 && col >= at && col < at + lstrlenW(word)) {
                 h.kind = kMenuHits[i].kind;
                 h.key = kMenuHits[i].key;
             }
